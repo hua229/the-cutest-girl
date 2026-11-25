@@ -1,0 +1,1165 @@
+{
+  "date": "2026-11-25",
+  "version_name": "5.0.1",
+  "version_code": 47,
+  "package": "com.thecutestgirl.app",
+  "apk": "deliverables/the_cutest_girl_v5.0.1.apk",
+  "bytes": 20938454,
+  "sha256": "5fb75509f171f80f040a911a8c1628af2221e46e21cc6fc90d68b0aa6649e069",
+  "signature": {
+    "verified": true,
+    "scheme_v2": true,
+    "certificate_sha256": "b57546d5a5d3b7e4f395bded269c37ecb34cd7bc22cd9676d573588446221547"
+  },
+  "changes": [
+    "Fixed 32sp home headers with always-visible date controls, no scroll scaling or collapsing.",
+    "Frameless full-width page-colored header background masks scrolling content.",
+    "Anniversary prefix 20sp; number and day unit share a baseline, unit 75 percent of numeral size.",
+    "Actual system-font measurements fit the entire numeral/unit row within the available width."
+  ],
+  "build": {
+    "kotlin_compile": "passed",
+    "android_test_compile": "passed",
+    "normal_apk": "passed",
+    "unit": {
+      "tests": 19,
+      "failures": 0,
+      "errors": 0
+    },
+    "lint": {
+      "Error": 0,
+      "Warning": 6,
+      "Information": 2
+    }
+  },
+  "ui_validation": {
+    "passed": true,
+    "unique_checks": 11,
+    "checks": [
+      {
+        "name": "fixed-header-outfit",
+        "status": "passed",
+        "details": {
+          "before": {
+            "title": {
+              "text": "穿搭",
+              "bounds": [
+                53,
+                116,
+                221,
+                237
+              ]
+            },
+            "title_action_bounds": null,
+            "actions": {
+              "设置": [
+                775,
+                114,
+                901,
+                240
+              ],
+              "新增记录": [
+                901,
+                114,
+                1027,
+                240
+              ]
+            },
+            "date_controls": {
+              "2026年11月": [
+                190,
+                269,
+                890,
+                395
+              ],
+              "上个月": [
+                64,
+                269,
+                190,
+                395
+              ],
+              "下个月": [
+                890,
+                269,
+                1016,
+                395
+              ],
+              "2026年11月25日": [
+                253,
+                406,
+                379,
+                567
+              ],
+              "2026年11月26日": [
+                400,
+                406,
+                526,
+                567
+              ],
+              "2026年11月27日": [
+                547,
+                406,
+                673,
+                567
+              ],
+              "2026年11月28日": [
+                694,
+                406,
+                820,
+                567
+              ],
+              "2026年11月29日": [
+                841,
+                406,
+                967,
+                567
+              ]
+            },
+            "bottom": 567
+          },
+          "after": {
+            "title": {
+              "text": "穿搭",
+              "bounds": [
+                53,
+                116,
+                221,
+                237
+              ]
+            },
+            "title_action_bounds": [
+              53,
+              105,
+              775,
+              248
+            ],
+            "actions": {
+              "设置": [
+                775,
+                114,
+                901,
+                240
+              ],
+              "新增记录": [
+                901,
+                114,
+                1027,
+                240
+              ]
+            },
+            "date_controls": {
+              "2026年11月": [
+                190,
+                269,
+                890,
+                395
+              ],
+              "上个月": [
+                64,
+                269,
+                190,
+                395
+              ],
+              "下个月": [
+                890,
+                269,
+                1016,
+                395
+              ],
+              "2026年11月25日": [
+                253,
+                406,
+                379,
+                567
+              ],
+              "2026年11月26日": [
+                400,
+                406,
+                526,
+                567
+              ],
+              "2026年11月27日": [
+                547,
+                406,
+                673,
+                567
+              ],
+              "2026年11月28日": [
+                694,
+                406,
+                820,
+                567
+              ],
+              "2026年11月29日": [
+                841,
+                406,
+                967,
+                567
+              ]
+            },
+            "bottom": 567
+          },
+          "title_pixels_unchanged": true,
+          "title_region": [
+            53,
+            116,
+            221,
+            237
+          ],
+          "title_pixel_sha256": "8f6d864fb89ca7bf6d2ed077949364f4ac36746ebcf9c51a65bcf674044ebd61"
+        },
+        "duration_seconds": 55.72,
+        "screens": [
+          {
+            "name": "fixed-header-outfit-before",
+            "png": "local-only/001-fixed-header-outfit-before.png",
+            "xml": "local-only/001-fixed-header-outfit-before.xml",
+            "delivered_png": "deliverables/release-v5.0.1/screens/ui-final-001-fixed-header-outfit-before.png"
+          },
+          {
+            "name": "fixed-header-outfit-after",
+            "png": "local-only/002-fixed-header-outfit-after.png",
+            "xml": "local-only/002-fixed-header-outfit-after.xml",
+            "delivered_png": "deliverables/release-v5.0.1/screens/ui-final-002-fixed-header-outfit-after.png"
+          },
+          {
+            "name": "fixed-header-outfit",
+            "png": "local-only/003-fixed-header-outfit.png",
+            "xml": "local-only/003-fixed-header-outfit.xml",
+            "delivered_png": "deliverables/release-v5.0.1/screens/ui-final-003-fixed-header-outfit.png"
+          }
+        ],
+        "source_report": ".verification/release-v5.0.1/ui-final/report.json"
+      },
+      {
+        "name": "fixed-header-meal",
+        "status": "passed",
+        "details": {
+          "before": {
+            "title": {
+              "text": "饮食",
+              "bounds": [
+                53,
+                116,
+                221,
+                237
+              ]
+            },
+            "title_action_bounds": null,
+            "actions": {
+              "设置": [
+                775,
+                114,
+                901,
+                240
+              ],
+              "新增记录": [
+                901,
+                114,
+                1027,
+                240
+              ]
+            },
+            "date_controls": {
+              "11月24日 星期二": [
+                190,
+                269,
+                890,
+                470
+              ],
+              "前一天": [
+                64,
+                307,
+                190,
+                433
+              ],
+              "后一天": [
+                890,
+                307,
+                1016,
+                433
+              ]
+            },
+            "bottom": 470
+          },
+          "after": {
+            "title": {
+              "text": "饮食",
+              "bounds": [
+                53,
+                116,
+                221,
+                237
+              ]
+            },
+            "title_action_bounds": [
+              53,
+              105,
+              775,
+              248
+            ],
+            "actions": {
+              "设置": [
+                775,
+                114,
+                901,
+                240
+              ],
+              "新增记录": [
+                901,
+                114,
+                1027,
+                240
+              ]
+            },
+            "date_controls": {
+              "11月24日 星期二": [
+                190,
+                269,
+                890,
+                470
+              ],
+              "前一天": [
+                64,
+                307,
+                190,
+                433
+              ],
+              "后一天": [
+                890,
+                307,
+                1016,
+                433
+              ]
+            },
+            "bottom": 470
+          },
+          "title_pixels_unchanged": true,
+          "title_region": [
+            53,
+            116,
+            221,
+            237
+          ],
+          "title_pixel_sha256": "a4d32a359f20c8686c3ad986e25546abb72a8b770a08d118064024cc8981e340"
+        },
+        "duration_seconds": 45.12,
+        "screens": [
+          {
+            "name": "fixed-header-meal-before",
+            "png": "local-only/004-fixed-header-meal-before.png",
+            "xml": "local-only/004-fixed-header-meal-before.xml",
+            "delivered_png": "deliverables/release-v5.0.1/screens/ui-final-004-fixed-header-meal-before.png"
+          },
+          {
+            "name": "fixed-header-meal-after",
+            "png": "local-only/005-fixed-header-meal-after.png",
+            "xml": "local-only/005-fixed-header-meal-after.xml",
+            "delivered_png": "deliverables/release-v5.0.1/screens/ui-final-005-fixed-header-meal-after.png"
+          },
+          {
+            "name": "fixed-header-meal",
+            "png": "local-only/006-fixed-header-meal.png",
+            "xml": "local-only/006-fixed-header-meal.xml",
+            "delivered_png": "deliverables/release-v5.0.1/screens/ui-final-006-fixed-header-meal.png"
+          }
+        ],
+        "source_report": ".verification/release-v5.0.1/ui-final/report.json"
+      },
+      {
+        "name": "fixed-header-event",
+        "status": "passed",
+        "details": {
+          "before": {
+            "title": {
+              "text": "点滴",
+              "bounds": [
+                53,
+                116,
+                221,
+                237
+              ]
+            },
+            "title_action_bounds": null,
+            "actions": {
+              "设置": [
+                775,
+                114,
+                901,
+                240
+              ],
+              "新增记录": [
+                901,
+                114,
+                1027,
+                240
+              ]
+            },
+            "date_controls": {},
+            "bottom": 240
+          },
+          "after": {
+            "title": {
+              "text": "点滴",
+              "bounds": [
+                53,
+                116,
+                221,
+                237
+              ]
+            },
+            "title_action_bounds": [
+              53,
+              105,
+              775,
+              248
+            ],
+            "actions": {
+              "设置": [
+                775,
+                114,
+                901,
+                240
+              ],
+              "新增记录": [
+                901,
+                114,
+                1027,
+                240
+              ]
+            },
+            "date_controls": {},
+            "bottom": 240
+          },
+          "title_pixels_unchanged": true,
+          "title_region": [
+            53,
+            116,
+            221,
+            237
+          ],
+          "title_pixel_sha256": "c0f449dc7dd63558e7b0f25a8ed3cff8313b8f4b0fdd02d304a9c4245db88c07"
+        },
+        "duration_seconds": 40.35,
+        "screens": [
+          {
+            "name": "fixed-header-event-before",
+            "png": "local-only/007-fixed-header-event-before.png",
+            "xml": "local-only/007-fixed-header-event-before.xml",
+            "delivered_png": "deliverables/release-v5.0.1/screens/ui-final-007-fixed-header-event-before.png"
+          },
+          {
+            "name": "fixed-header-event-after",
+            "png": "local-only/008-fixed-header-event-after.png",
+            "xml": "local-only/008-fixed-header-event-after.xml",
+            "delivered_png": "deliverables/release-v5.0.1/screens/ui-final-008-fixed-header-event-after.png"
+          },
+          {
+            "name": "fixed-header-event",
+            "png": "local-only/009-fixed-header-event.png",
+            "xml": "local-only/009-fixed-header-event.xml",
+            "delivered_png": "deliverables/release-v5.0.1/screens/ui-final-009-fixed-header-event.png"
+          }
+        ],
+        "source_report": ".verification/release-v5.0.1/ui-final/report.json"
+      },
+      {
+        "name": "anniversary-light-regular",
+        "status": "passed",
+        "details": {
+          "theme": "light",
+          "width": "normal",
+          "font_scale": 1.0,
+          "past": {
+            "number": 46350,
+            "number_bounds": [
+              106,
+              608,
+              482,
+              768
+            ],
+            "unit_bounds": [
+              503,
+              617,
+              605,
+              764
+            ],
+            "card_bounds": [
+              53,
+              459,
+              946,
+              1506
+            ],
+            "vertical_overlap_px": 147,
+            "baseline": "alignByBaseline in Compose; PNG visually reviewed"
+          },
+          "future": {
+            "number": 44,
+            "number_bounds": [
+              187,
+              608,
+              340,
+              768
+            ],
+            "unit_bounds": [
+              361,
+              617,
+              463,
+              764
+            ],
+            "card_bounds": [
+              134,
+              459,
+              1027,
+              1506
+            ],
+            "vertical_overlap_px": 147,
+            "baseline": "alignByBaseline in Compose; PNG visually reviewed"
+          },
+          "source_sizes": {
+            "prefix_sp": 20,
+            "unit_ratio": 0.75,
+            "numeral_max_sp": 52
+          }
+        },
+        "duration_seconds": 44.09,
+        "screens": [
+          {
+            "name": "anniversary-past-light-regular",
+            "png": "local-only/010-anniversary-past-light-regular.png",
+            "xml": "local-only/010-anniversary-past-light-regular.xml",
+            "delivered_png": "deliverables/release-v5.0.1/screens/ui-010-anniversary-past-light-regular.png"
+          },
+          {
+            "name": "anniversary-future-light-regular",
+            "png": "local-only/011-anniversary-future-light-regular.png",
+            "xml": "local-only/011-anniversary-future-light-regular.xml",
+            "delivered_png": "deliverables/release-v5.0.1/screens/ui-011-anniversary-future-light-regular.png"
+          },
+          {
+            "name": "anniversary-light-regular",
+            "png": "local-only/012-anniversary-light-regular.png",
+            "xml": "local-only/012-anniversary-light-regular.xml",
+            "delivered_png": "deliverables/release-v5.0.1/screens/ui-012-anniversary-light-regular.png"
+          }
+        ],
+        "source_report": ".verification/release-v5.0.1/ui/report.json"
+      },
+      {
+        "name": "anniversary-light-320dp-200",
+        "status": "passed",
+        "details": {
+          "theme": "light",
+          "width": "320dp",
+          "font_scale": 2.0,
+          "past": {
+            "number": 46350,
+            "number_bounds": [
+              106,
+              738,
+              512,
+              915
+            ],
+            "unit_bounds": [
+              533,
+              739,
+              653,
+              913
+            ],
+            "card_bounds": [
+              53,
+              535,
+              788,
+              1866
+            ],
+            "vertical_overlap_px": 174,
+            "baseline": "alignByBaseline in Compose; PNG visually reviewed"
+          },
+          "future": {
+            "number": 44,
+            "number_bounds": [
+              105,
+              738,
+              271,
+              915
+            ],
+            "unit_bounds": [
+              292,
+              739,
+              412,
+              913
+            ],
+            "card_bounds": [
+              52,
+              535,
+              787,
+              1866
+            ],
+            "vertical_overlap_px": 174,
+            "baseline": "alignByBaseline in Compose; PNG visually reviewed"
+          },
+          "source_sizes": {
+            "prefix_sp": 20,
+            "unit_ratio": 0.75,
+            "numeral_max_sp": 52
+          }
+        },
+        "duration_seconds": 44.98,
+        "screens": [
+          {
+            "name": "anniversary-past-light-320dp-200",
+            "png": "local-only/013-anniversary-past-light-320dp-200.png",
+            "xml": "local-only/013-anniversary-past-light-320dp-200.xml",
+            "delivered_png": "deliverables/release-v5.0.1/screens/ui-013-anniversary-past-light-320dp-200.png"
+          },
+          {
+            "name": "anniversary-future-light-320dp-200",
+            "png": "local-only/014-anniversary-future-light-320dp-200.png",
+            "xml": "local-only/014-anniversary-future-light-320dp-200.xml",
+            "delivered_png": "deliverables/release-v5.0.1/screens/ui-014-anniversary-future-light-320dp-200.png"
+          },
+          {
+            "name": "anniversary-light-320dp-200",
+            "png": "local-only/015-anniversary-light-320dp-200.png",
+            "xml": "local-only/015-anniversary-light-320dp-200.xml",
+            "delivered_png": "deliverables/release-v5.0.1/screens/ui-015-anniversary-light-320dp-200.png"
+          }
+        ],
+        "source_report": ".verification/release-v5.0.1/ui/report.json"
+      },
+      {
+        "name": "anniversary-dark-regular",
+        "status": "passed",
+        "details": {
+          "theme": "dark",
+          "width": "normal",
+          "font_scale": 1.0,
+          "past": {
+            "number": 46350,
+            "number_bounds": [
+              106,
+              608,
+              482,
+              768
+            ],
+            "unit_bounds": [
+              503,
+              617,
+              605,
+              764
+            ],
+            "card_bounds": [
+              53,
+              459,
+              946,
+              1506
+            ],
+            "vertical_overlap_px": 147,
+            "baseline": "alignByBaseline in Compose; PNG visually reviewed"
+          },
+          "future": {
+            "number": 44,
+            "number_bounds": [
+              187,
+              608,
+              340,
+              768
+            ],
+            "unit_bounds": [
+              361,
+              617,
+              463,
+              764
+            ],
+            "card_bounds": [
+              134,
+              459,
+              1027,
+              1506
+            ],
+            "vertical_overlap_px": 147,
+            "baseline": "alignByBaseline in Compose; PNG visually reviewed"
+          },
+          "source_sizes": {
+            "prefix_sp": 20,
+            "unit_ratio": 0.75,
+            "numeral_max_sp": 52
+          }
+        },
+        "duration_seconds": 65.86,
+        "screens": [
+          {
+            "name": "anniversary-past-dark-regular",
+            "png": "local-only/016-anniversary-past-dark-regular.png",
+            "xml": "local-only/016-anniversary-past-dark-regular.xml",
+            "delivered_png": "deliverables/release-v5.0.1/screens/ui-016-anniversary-past-dark-regular.png"
+          },
+          {
+            "name": "anniversary-future-dark-regular",
+            "png": "local-only/017-anniversary-future-dark-regular.png",
+            "xml": "local-only/017-anniversary-future-dark-regular.xml",
+            "delivered_png": "deliverables/release-v5.0.1/screens/ui-017-anniversary-future-dark-regular.png"
+          },
+          {
+            "name": "anniversary-dark-regular",
+            "png": "local-only/018-anniversary-dark-regular.png",
+            "xml": "local-only/018-anniversary-dark-regular.xml",
+            "delivered_png": "deliverables/release-v5.0.1/screens/ui-018-anniversary-dark-regular.png"
+          }
+        ],
+        "source_report": ".verification/release-v5.0.1/ui/report.json"
+      },
+      {
+        "name": "anniversary-dark-320dp-200",
+        "status": "passed",
+        "details": {
+          "theme": "dark",
+          "width": "320dp",
+          "font_scale": 2.0,
+          "past": {
+            "number": 46350,
+            "number_bounds": [
+              106,
+              738,
+              512,
+              915
+            ],
+            "unit_bounds": [
+              533,
+              739,
+              653,
+              913
+            ],
+            "card_bounds": [
+              53,
+              535,
+              788,
+              1866
+            ],
+            "vertical_overlap_px": 174,
+            "baseline": "alignByBaseline in Compose; PNG visually reviewed"
+          },
+          "future": {
+            "number": 44,
+            "number_bounds": [
+              105,
+              738,
+              271,
+              915
+            ],
+            "unit_bounds": [
+              292,
+              739,
+              412,
+              913
+            ],
+            "card_bounds": [
+              52,
+              535,
+              787,
+              1866
+            ],
+            "vertical_overlap_px": 174,
+            "baseline": "alignByBaseline in Compose; PNG visually reviewed"
+          },
+          "source_sizes": {
+            "prefix_sp": 20,
+            "unit_ratio": 0.75,
+            "numeral_max_sp": 52
+          }
+        },
+        "duration_seconds": 45.14,
+        "screens": [
+          {
+            "name": "anniversary-past-dark-320dp-200",
+            "png": "local-only/019-anniversary-past-dark-320dp-200.png",
+            "xml": "local-only/019-anniversary-past-dark-320dp-200.xml",
+            "delivered_png": "deliverables/release-v5.0.1/screens/ui-019-anniversary-past-dark-320dp-200.png"
+          },
+          {
+            "name": "anniversary-future-dark-320dp-200",
+            "png": "local-only/020-anniversary-future-dark-320dp-200.png",
+            "xml": "local-only/020-anniversary-future-dark-320dp-200.xml",
+            "delivered_png": "deliverables/release-v5.0.1/screens/ui-020-anniversary-future-dark-320dp-200.png"
+          },
+          {
+            "name": "anniversary-dark-320dp-200",
+            "png": "local-only/021-anniversary-dark-320dp-200.png",
+            "xml": "local-only/021-anniversary-dark-320dp-200.xml",
+            "delivered_png": "deliverables/release-v5.0.1/screens/ui-021-anniversary-dark-320dp-200.png"
+          }
+        ],
+        "source_report": ".verification/release-v5.0.1/ui/report.json"
+      },
+      {
+        "name": "outfit-fixed-header-and-return-to-top",
+        "status": "passed",
+        "details": {
+          "fixed_header": {
+            "title": {
+              "text": "穿搭",
+              "bounds": [
+                53,
+                116,
+                221,
+                237
+              ]
+            },
+            "title_action_bounds": null,
+            "actions": {
+              "设置": [
+                775,
+                114,
+                901,
+                240
+              ],
+              "新增记录": [
+                901,
+                114,
+                1027,
+                240
+              ]
+            },
+            "date_controls": {
+              "2026年11月": [
+                190,
+                269,
+                890,
+                395
+              ],
+              "上个月": [
+                64,
+                269,
+                190,
+                395
+              ],
+              "下个月": [
+                890,
+                269,
+                1016,
+                395
+              ],
+              "2026年11月25日": [
+                253,
+                406,
+                379,
+                567
+              ],
+              "2026年11月26日": [
+                400,
+                406,
+                526,
+                567
+              ],
+              "2026年11月27日": [
+                547,
+                406,
+                673,
+                567
+              ],
+              "2026年11月28日": [
+                694,
+                406,
+                820,
+                567
+              ],
+              "2026年11月29日": [
+                841,
+                406,
+                967,
+                567
+              ]
+            },
+            "bottom": 567
+          },
+          "month_and_date_strip_always_visible": true,
+          "first_date_group": "11月24日 星期二",
+          "first_group_bounds": [
+            [
+              74,
+              677,
+              405,
+              741
+            ]
+          ],
+          "title_returned_to_top": true
+        },
+        "duration_seconds": 46.15,
+        "screens": [
+          {
+            "name": "outfit-fixed-header-before-scroll",
+            "png": "local-only/010-outfit-fixed-header-before-scroll.png",
+            "xml": "local-only/010-outfit-fixed-header-before-scroll.xml",
+            "delivered_png": "deliverables/release-v5.0.1/screens/ui-final-010-outfit-fixed-header-before-scroll.png"
+          },
+          {
+            "name": "outfit-fixed-header-after-scroll",
+            "png": "local-only/011-outfit-fixed-header-after-scroll.png",
+            "xml": "local-only/011-outfit-fixed-header-after-scroll.xml",
+            "delivered_png": "deliverables/release-v5.0.1/screens/ui-final-011-outfit-fixed-header-after-scroll.png"
+          },
+          {
+            "name": "outfit-fixed-header-and-return-to-top",
+            "png": "local-only/012-outfit-fixed-header-and-return-to-top.png",
+            "xml": "local-only/012-outfit-fixed-header-and-return-to-top.xml",
+            "delivered_png": "deliverables/release-v5.0.1/screens/ui-final-012-outfit-fixed-header-and-return-to-top.png"
+          }
+        ],
+        "source_report": ".verification/release-v5.0.1/ui-final/report.json"
+      },
+      {
+        "name": "manual-theme-settings-return-preserves-scroll",
+        "status": "passed",
+        "details": {
+          "transitions": [
+            {
+              "tab": "饮食",
+              "anchor_bounds": [
+                95,
+                891,
+                985,
+                1093
+              ],
+              "tolerance_px": 5,
+              "content_viewport": [
+                4,
+                507,
+                1076,
+                1526
+              ],
+              "theme": "dark",
+              "gutter_luminance": 17.22
+            },
+            {
+              "tab": "饮食",
+              "anchor_bounds": [
+                95,
+                891,
+                985,
+                1093
+              ],
+              "tolerance_px": 5,
+              "content_viewport": [
+                4,
+                507,
+                1076,
+                1526
+              ],
+              "theme": "light",
+              "gutter_luminance": 245.14
+            }
+          ],
+          "qa_forced_restart_during_retention": false
+        },
+        "duration_seconds": 93.84,
+        "screens": [
+          {
+            "name": "manual-home-scroll-before",
+            "png": "local-only/023-manual-home-scroll-before.png",
+            "xml": "local-only/023-manual-home-scroll-before.xml",
+            "delivered_png": "deliverables/release-v5.0.1/screens/ui-023-manual-home-scroll-before.png"
+          },
+          {
+            "name": "manual-home-scroll-dark",
+            "png": "local-only/024-manual-home-scroll-dark.png",
+            "xml": "local-only/024-manual-home-scroll-dark.xml",
+            "delivered_png": "deliverables/release-v5.0.1/screens/ui-024-manual-home-scroll-dark.png"
+          },
+          {
+            "name": "manual-home-scroll-light",
+            "png": "local-only/025-manual-home-scroll-light.png",
+            "xml": "local-only/025-manual-home-scroll-light.xml",
+            "delivered_png": "deliverables/release-v5.0.1/screens/ui-025-manual-home-scroll-light.png"
+          },
+          {
+            "name": "manual-theme-settings-return-preserves-scroll",
+            "png": "local-only/026-manual-theme-settings-return-preserves-scroll.png",
+            "xml": "local-only/026-manual-theme-settings-return-preserves-scroll.xml",
+            "delivered_png": "deliverables/release-v5.0.1/screens/ui-026-manual-theme-settings-return-preserves-scroll.png"
+          }
+        ],
+        "source_report": ".verification/release-v5.0.1/ui/report.json"
+      },
+      {
+        "name": "meal-previous-next-and-date-picker",
+        "status": "passed",
+        "details": {
+          "previous_next_day": true,
+          "returned_date": "2026-11-24",
+          "date_picker_cancel_retained_date": true
+        },
+        "duration_seconds": 55.81,
+        "screens": [
+          {
+            "name": "meal-date-picker",
+            "png": "local-only/027-meal-date-picker.png",
+            "xml": "local-only/027-meal-date-picker.xml",
+            "delivered_png": "deliverables/release-v5.0.1/screens/ui-027-meal-date-picker.png"
+          },
+          {
+            "name": "meal-previous-next-and-date-picker",
+            "png": "local-only/028-meal-previous-next-and-date-picker.png",
+            "xml": "local-only/028-meal-previous-next-and-date-picker.xml",
+            "delivered_png": "deliverables/release-v5.0.1/screens/ui-028-meal-previous-next-and-date-picker.png"
+          }
+        ],
+        "source_report": ".verification/release-v5.0.1/ui/report.json"
+      },
+      {
+        "name": "dark-narrow-keyboard-continue-discard",
+        "status": "passed",
+        "details": {
+          "save_bounds": [
+            53,
+            903,
+            787,
+            1040
+          ],
+          "keyboard_top": 1093,
+          "record_saved": false,
+          "theme": "dark"
+        },
+        "duration_seconds": 95.45,
+        "screens": [
+          {
+            "name": "narrow-keyboard-save-visible",
+            "png": "local-only/029-narrow-keyboard-save-visible.png",
+            "xml": "local-only/029-narrow-keyboard-save-visible.xml",
+            "delivered_png": "deliverables/release-v5.0.1/screens/ui-029-narrow-keyboard-save-visible.png"
+          },
+          {
+            "name": "narrow-unsaved-confirm",
+            "png": "local-only/030-narrow-unsaved-confirm.png",
+            "xml": "local-only/030-narrow-unsaved-confirm.xml",
+            "delivered_png": "deliverables/release-v5.0.1/screens/ui-030-narrow-unsaved-confirm.png"
+          },
+          {
+            "name": "narrow-continue-editing-preserved",
+            "png": "local-only/031-narrow-continue-editing-preserved.png",
+            "xml": "local-only/031-narrow-continue-editing-preserved.xml",
+            "delivered_png": "deliverables/release-v5.0.1/screens/ui-031-narrow-continue-editing-preserved.png"
+          },
+          {
+            "name": "dark-narrow-keyboard-continue-discard",
+            "png": "local-only/032-dark-narrow-keyboard-continue-discard.png",
+            "xml": "local-only/032-dark-narrow-keyboard-continue-discard.xml",
+            "delivered_png": "deliverables/release-v5.0.1/screens/ui-032-dark-narrow-keyboard-continue-discard.png"
+          }
+        ],
+        "source_report": ".verification/release-v5.0.1/ui/report.json"
+      }
+    ],
+    "runs": [
+      {
+        "path": ".verification/release-v5.0.1/ui/report.json",
+        "passed_in_that_run": false,
+        "checks": 11,
+        "fixture_unchanged": true,
+        "initial_failures": [
+          {
+            "name": "fixed-header-outfit",
+            "status": "failed",
+            "error": "AssertionError: Rendered title size/position changed while scrolling",
+            "duration_seconds": 54.67,
+            "screens": [
+              {
+                "name": "fixed-header-outfit-before",
+                "png": "local-only/001-fixed-header-outfit-before.png",
+                "xml": "local-only/001-fixed-header-outfit-before.xml"
+              },
+              {
+                "name": "fixed-header-outfit-after",
+                "png": "local-only/002-fixed-header-outfit-after.png",
+                "xml": "local-only/002-fixed-header-outfit-after.xml"
+              },
+              {
+                "name": "fixed-header-outfit-failed",
+                "png": "local-only/003-fixed-header-outfit-failed.png",
+                "xml": "local-only/003-fixed-header-outfit-failed.xml"
+              }
+            ]
+          },
+          {
+            "name": "fixed-header-meal",
+            "status": "failed",
+            "error": "AssertionError: Rendered title size/position changed while scrolling",
+            "duration_seconds": 45.65,
+            "screens": [
+              {
+                "name": "fixed-header-meal-before",
+                "png": "local-only/004-fixed-header-meal-before.png",
+                "xml": "local-only/004-fixed-header-meal-before.xml"
+              },
+              {
+                "name": "fixed-header-meal-after",
+                "png": "local-only/005-fixed-header-meal-after.png",
+                "xml": "local-only/005-fixed-header-meal-after.xml"
+              },
+              {
+                "name": "fixed-header-meal-failed",
+                "png": "local-only/006-fixed-header-meal-failed.png",
+                "xml": "local-only/006-fixed-header-meal-failed.xml"
+              }
+            ]
+          },
+          {
+            "name": "fixed-header-event",
+            "status": "failed",
+            "error": "AssertionError: Rendered title size/position changed while scrolling",
+            "duration_seconds": 40.65,
+            "screens": [
+              {
+                "name": "fixed-header-event-before",
+                "png": "local-only/007-fixed-header-event-before.png",
+                "xml": "local-only/007-fixed-header-event-before.xml"
+              },
+              {
+                "name": "fixed-header-event-after",
+                "png": "local-only/008-fixed-header-event-after.png",
+                "xml": "local-only/008-fixed-header-event-after.xml"
+              },
+              {
+                "name": "fixed-header-event-failed",
+                "png": "local-only/009-fixed-header-event-failed.png",
+                "xml": "local-only/009-fixed-header-event-failed.xml"
+              }
+            ]
+          },
+          {
+            "name": "outfit-fixed-header-and-return-to-top",
+            "status": "failed",
+            "error": "AssertionError: Control has no usable bounds",
+            "duration_seconds": 49.18,
+            "screens": [
+              {
+                "name": "outfit-fixed-header-and-return-to-top-failed",
+                "png": "local-only/022-outfit-fixed-header-and-return-to-top-failed.png",
+                "xml": "local-only/022-outfit-fixed-header-and-return-to-top-failed.xml"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "path": ".verification/release-v5.0.1/ui-final/report.json",
+        "passed_in_that_run": true,
+        "checks": 4,
+        "fixture_unchanged": true,
+        "initial_failures": []
+      }
+    ],
+    "incremental_scope": "Card typography, keyboard, date picker and setting-return checks precede the final background-only frame removal; all three headers and title return-to-top were rechecked on the final verification APK.",
+    "initial_corrections": [
+      "Header corner bleed was removed with a full-width opaque page background.",
+      "The viewport helper excludes top title nodes before resolving bottom-tab ancestors."
+    ],
+    "data": "18 synthetic records; no saves/deletes or real cloud requests; display settings and theme restored.",
+    "screenshots_distribution": "Local review only; device screenshots are excluded from the GitHub commit."
+  },
+  "backend_regression": {
+    "rerun": false,
+    "reason": "No database, sync, backup or ownership code changed.",
+    "baseline": "deliverables/release-v5.0.0.json",
+    "baseline_tests_passed": 33
+  }
+}

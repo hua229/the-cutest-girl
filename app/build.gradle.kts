@@ -16,8 +16,8 @@ android {
         applicationId = "com.thecutestgirl.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 46
-        versionName = "5.0.0"
+        versionCode = 47
+        versionName = "5.0.1"
         testInstrumentationRunner = "com.thecutestgirl.app.sync.SyncRegressionRunner"
     }
 

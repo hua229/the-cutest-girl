@@ -25,7 +25,7 @@ import time
 import xml.etree.ElementTree as ET
 
 from ios_ui_fixture import Device, PACKAGE, PARTNER, read_schema
-from ios_ui_qa import COMPONENT, UiQa, bounds, center, png_luminance, require
+from ios_ui_qa import COMPONENT, UiQa, bounds, center, png_luminance, png_region_digest, require
 
 
 SERIAL = "emulator-5556"
@@ -117,6 +117,105 @@ class RefinementQa(UiQa):
             self.notify("meal", self.fixture_day)
         elif name == "穿搭":
             self.notify("outfit", self.fixture_day)
+
+    def header_geometry(self, name, root=None):
+        """Measure visible page chrome from one hierarchy, never a bottom tab."""
+        require(name in dict(HOMES), "Unexpected home page")
+        if root is None:
+            root, _ = self.dump()
+        parents = self.parents(root)
+        viewport = self.interactive_viewport()
+        _, height = self.size()
+
+        def inside(rectangle):
+            left, top, right, bottom = rectangle
+            return viewport[0] <= left < right <= viewport[2] and viewport[1] <= top < bottom <= viewport[3]
+
+        def action_for(leaf):
+            action = leaf
+            while action.get("clickable") != "true" and action in parents:
+                action = parents[action]
+            return action if action.get("clickable") == "true" and action.get("enabled", "true") == "true" else None
+
+        def named(label, action=False):
+            matches = []
+            for node in root.iter("node"):
+                if label not in (node.get("text", ""), node.get("content-desc", "")):
+                    continue
+                target = action_for(node) if action else node
+                if target is not None and target.get("enabled", "true") == "true" and \
+                        inside(bounds(target)) and bounds(target)[3] < height // 2:
+                    matches.append(target)
+            require(matches, "No fully visible header control: " + label)
+            return min(matches, key=lambda node: (bounds(node)[1], bounds(node)[0]))
+
+        title = named(name)
+        title_action = action_for(title)
+        geometry = {
+            "title": {"text": title.get("text", ""), "bounds": bounds(title)},
+            "title_action_bounds": bounds(title_action) if title_action is not None else None,
+            "actions": {label: bounds(named(label, action=True)) for label in ("设置", "新增记录")},
+            "date_controls": {},
+        }
+        controls = geometry["date_controls"]
+        if name == "穿搭":
+            month = f"{self.fixture_day.year}年{self.fixture_day.month}月"
+            for label in (month, "上个月", "下个月"):
+                controls[label] = bounds(named(label, action=True))
+            for node in root.iter("node"):
+                label = node.get("content-desc", "")
+                if re.fullmatch(r"\d{4}年\d+月\d+日", label):
+                    action = action_for(node)
+                    if action is not None and inside(bounds(action)) and bounds(action)[3] < height // 2:
+                        controls[label] = bounds(action)
+            require(any(re.fullmatch(r"\d{4}年\d+月\d+日", label) for label in controls),
+                    "The outfit date strip is not visibly interactive")
+        elif name == "饮食":
+            label = f"{self.fixture_day.month}月{self.fixture_day.day}日 星期" + "一二三四五六日"[self.fixture_day.weekday()]
+            for item in (label, "前一天", "后一天"):
+                controls[item] = bounds(named(item, action=True))
+        rectangles = [geometry["title"]["bounds"], *geometry["actions"].values(), *controls.values()]
+        geometry["bottom"] = max(rectangle[3] for rectangle in rectangles)
+        return geometry
+
+    def fixed_content_viewport(self, root, name, phase):
+        """Exclude the complete fixed header (including dates) and bottom tabs."""
+        system_view = self.interactive_viewport()
+        geometry = self.header_geometry(name, root)
+        parents, footer = self.parents(root), {}
+        _, height = self.size()
+        for label, _ in HOMES:
+            matches = []
+            for node in root.iter("node"):
+                if label not in (node.get("text", ""), node.get("content-desc", "")):
+                    continue
+                if bounds(node)[1] <= height // 2:
+                    continue
+                action = node
+                while action in parents and not (
+                    action.get("focusable") == "true" and
+                    (action.get("clickable") == "true" or action.get("selected") == "true")
+                ):
+                    action = parents[action]
+                rectangle = bounds(action)
+                if action.get("enabled", "true") == "true" and action.get("focusable") == "true" and \
+                        (action.get("clickable") == "true" or action.get("selected") == "true") and \
+                        height // 2 < rectangle[1] < rectangle[3]:
+                    matches.append(rectangle)
+            require(matches, "Cannot identify the floating bottom tab region: " + label)
+            footer[label] = max(matches, key=lambda rectangle: rectangle[1])
+        # Covers the fixed bar's bottom padding in addition to its semantic controls.
+        gap = max(1, round(14 * self.original["density"] / 160))
+        viewport = (system_view[0], max(system_view[1], geometry["bottom"] + gap),
+                    system_view[2], min(system_view[3], min(item[1] for item in footer.values()) - gap))
+        require(viewport[0] < viewport[2] and viewport[1] < viewport[3], "Page chrome leaves no usable content region")
+        self.report.setdefault("content_viewport_observations", []).append({
+            "phase": phase, "bounds": viewport, "system_interactive_bounds": system_view,
+            "header_action_bounds": geometry["actions"], "header_date_bounds": geometry["date_controls"],
+            "header_bottom": geometry["bottom"], "bottom_tab_bounds": footer, "safety_gap_px": gap,
+        })
+        self.flush_report()
+        return viewport
 
     def content_leaf(self, text, *, contains=False, scroll=False):
         """Find a visible text leaf, including inside a card taller than the viewport.
@@ -463,15 +562,44 @@ class RefinementQa(UiQa):
     def test_top_return(self):
         self.normal("light")
         self.fixture_home("穿搭")
-        month = f"{self.fixture_day.year}年{self.fixture_day.month}月"
-        self.expect(present=(month,))
+        first_day = max(dt.date.fromisoformat(row["date"]) for row in self.fixture["outfits"]
+                        if dt.date.fromisoformat(row["date"]).replace(day=1) == self.fixture_day.replace(day=1))
+        first_label = f"{first_day.month}月{first_day.day}日 星期" + "一二三四五六日"[first_day.weekday()]
+
+        def visible_group():
+            root, _ = self.dump()
+            view = self.fixed_content_viewport(root, "穿搭", "outfit-first-date-group")
+            return [bounds(node) for node in root.iter("node") if node.get("text") == first_label and
+                    view[0] <= bounds(node)[0] < bounds(node)[2] <= view[2] and
+                    view[1] <= bounds(node)[1] < bounds(node)[3] <= view[3]]
+
+        before = self.header_geometry("穿搭")
+        first_bounds = visible_group()
+        require(first_bounds, "The first outfit date group is not initially visible")
+        before_image = self.snapshot("outfit-fixed-header-before-scroll")
         self.scroll_up()
         self.scroll_up()
-        self.expect(present=("设置", "新增记录"), absent=(month,))
-        self.snapshot("outfit-collapsed-header")
+        after = self.header_geometry("穿搭")
+        self.report["outfit_fixed_header_before_after"] = {"before": before, "after": after}
+        self.flush_report()
+        require(before["title"]["text"] == after["title"]["text"] and before["actions"] == after["actions"] and
+                before["date_controls"] == after["date_controls"], "Outfit header geometry changed after scrolling")
+        require(after["title_action_bounds"] is not None, "Scrolled title has no return-to-top action")
+        require(visible_group() != first_bounds, "The list did not move away from its first date group")
+        after_image = self.snapshot("outfit-fixed-header-after-scroll")
+        require(png_region_digest(before_image, before["title"]["bounds"]) ==
+                png_region_digest(after_image, before["title"]["bounds"]),
+                "Rendered title size or position changed after scrolling")
         self.tap("穿搭", bottom=False)
-        self.expect(present=(month,))
-        return {"collapsed_actions_preserved": True, "title_returned_to_top": True}
+        deadline, restored = time.monotonic() + 8, []
+        while time.monotonic() < deadline:
+            restored = visible_group()
+            if restored == first_bounds:
+                break
+            time.sleep(0.2)
+        require(restored == first_bounds, "Title tap did not return the first date group to its original position")
+        return {"fixed_header": before, "month_and_date_strip_always_visible": True,
+                "first_date_group": first_label, "first_group_bounds": first_bounds, "title_returned_to_top": True}
 
     def test_notification(self):
         self.normal("light")
@@ -570,7 +698,7 @@ class RefinementQa(UiQa):
                 self.check("own-record-edit-and-delete-availability", self.test_permissions)
                 self.check("partner-comment-only-no-delete", lambda: self.test_permissions(True))
             if "navigation" in groups:
-                self.check("outfit-collapse-and-return-to-top", self.test_top_return)
+                self.check("outfit-fixed-header-and-return-to-top", self.test_top_return)
                 self.check("notification-date-and-record-targets", self.test_notification)
             if "syncstate" in groups:
                 self.check("synthetic-sync-failure-light-and-dark", self.test_sync_failure_state)

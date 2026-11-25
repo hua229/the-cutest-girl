@@ -7,6 +7,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
@@ -46,6 +47,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.sp
@@ -89,12 +92,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.background
 
-/** 展开态玻璃顶栏占的高度（面板竖向 6dp×2 + 标题行 56 + 副标题 16 ≈ 78，取 84 略留余量） */
-// v2.5.3：顶栏高度改实测（原因同穿搭/饮食页），不再按字号手算
-
 /**
- * 事件页（v2.4.5）：纪念日天数用字号与留白突出，日常点滴保持清晰的日期与内容关系。
- * 顶栏为悬浮玻璃面板，滚动后收起副标题，内容从它下面滚过。
+ * 纪念日突出天数，日常点滴保持清晰的日期与内容关系；页头大小固定。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -134,7 +133,7 @@ fun EventScreen(
             )
     }
 
-    // 列表滚动状态：驱动顶栏折叠（只有"是否滚动过"这个布尔值参与重组）
+    // 滚动状态仅控制点击标题回到顶部，不再改变页头大小。
     val listState = rememberLazyListState()
     val topBarScope = rememberCoroutineScope()
     val scrolled by remember {
@@ -166,10 +165,10 @@ fun EventScreen(
         )
     }
 
-    // 只记录展开态高度：折叠动画期间不再改 contentPadding
-    var expandedHeaderHeightPx by rememberSaveable { mutableIntStateOf(0) }
+    // 始终按固定页头的实测高度为列表让位。
+    var headerHeightPx by rememberSaveable { mutableIntStateOf(0) }
     val density = LocalDensity.current
-    val topArea = with(density) { expandedHeaderHeightPx.toDp() } + 10.dp
+    val topArea = with(density) { headerHeightPx.toDp() } + 10.dp
 
     // 通知落点：滚动到对应点滴；找不到就退回该日期附近。消费一次后清空。
     var consumedTargetKey by rememberSaveable { mutableStateOf<String?>(null) }
@@ -267,17 +266,15 @@ fun EventScreen(
 
             // ---------- 悬浮顶栏（事件是时间线，只有标题行） ----------
             FloatingTopBar(
-                collapsed = scrolled,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .onSizeChanged { if (!scrolled) expandedHeaderHeightPx = it.height }
+                    .onSizeChanged { headerHeightPx = it.height }
             ) {
                 PageHeader(
                     title = "点滴",
-                    collapsed = scrolled,
                     onOpenSettings = onOpenSettings,
                     onAdd = ::openAddSheet,
-                    // 收起态点标题回到顶部，右侧保留设置与新增。
+                    // 点标题回到顶部，右侧保留设置与新增。
                     onClick = if (scrolled) ({
                         topBarScope.launch { listState.animateScrollToItem(0) }
                     }) else null
@@ -377,10 +374,6 @@ private fun AnniversaryCard(record: EventRecord, onClick: () -> Unit) {
         ChronoUnit.DAYS.between(start, today).toInt() + 1
     }
     val cardWidth = (LocalConfiguration.current.screenWidthDp.dp - 40.dp).coerceIn(240.dp, 340.dp)
-    val fontScale = LocalDensity.current.fontScale
-    // 仅展示性数字按可用宽度收敛；正文仍完整跟随系统字体，五位数在 200% 字体下也不截断。
-    val numeralSize = minOf(52f,
-        (cardWidth.value - 40f) / (maxOf(days.toString().length, 3) * 0.62f * fontScale)).sp
     Column(
         modifier = Modifier.width(cardWidth).solidCard(cornerRadius = 24.dp)
             .clickable(role = Role.Button, onClick = onClick).padding(20.dp),
@@ -388,18 +381,10 @@ private fun AnniversaryCard(record: EventRecord, onClick: () -> Unit) {
     ) {
         Text(
             if (isFuture) "还有" else "第",
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.titleMedium.copy(fontSize = 20.sp, lineHeight = 28.sp),
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Text(
-            text = days.toString(),
-            style = BigNumeralStyle.copy(fontSize = numeralSize, lineHeight = (numeralSize.value * 1.12f).sp),
-            color = MaterialTheme.colorScheme.primary,
-            maxLines = 1,
-            softWrap = false
-        )
-        Text("天", style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        AnniversaryDayCount(days)
         Spacer(Modifier.height(4.dp))
         Text(record.title, style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
@@ -418,6 +403,49 @@ private fun AnniversaryCard(record: EventRecord, onClick: () -> Unit) {
             Text(record.reply, style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** 数字与单位共用基线，按系统字体的实际宽度适配整行，避免五位数挤掉「天」。 */
+@Composable
+private fun AnniversaryDayCount(days: Int) {
+    val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val gap = 8.dp
+        val availableWidth = (constraints.maxWidth - with(density) { gap.roundToPx() }).coerceAtLeast(1)
+        fun numberStyle(size: Float) = BigNumeralStyle.copy(
+            fontSize = size.sp, lineHeight = (size * 1.12f).sp
+        )
+        fun unitStyle(size: Float) = numberStyle(size * 0.75f).copy(letterSpacing = 0.sp)
+        val numberSize = remember(days, availableWidth, density, textMeasurer) {
+            fun fits(size: Float): Boolean {
+                val numberWidth = textMeasurer.measure(
+                    AnnotatedString(days.toString()), style = numberStyle(size), maxLines = 1, softWrap = false
+                ).size.width
+                val unitWidth = textMeasurer.measure(
+                    AnnotatedString("天"), style = unitStyle(size), maxLines = 1, softWrap = false
+                ).size.width
+                return numberWidth + unitWidth <= availableWidth
+            }
+            if (fits(52f)) 52f else {
+                var fitting = 12f
+                var tooWide = 52f
+                repeat(8) {
+                    val candidate = (fitting + tooWide) / 2f
+                    if (fits(candidate)) fitting = candidate else tooWide = candidate
+                }
+                fitting
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+            Text(days.toString(), style = numberStyle(numberSize),
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1, softWrap = false, modifier = Modifier.alignByBaseline())
+            Text("天", style = unitStyle(numberSize),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, softWrap = false, modifier = Modifier.alignByBaseline())
         }
     }
 }

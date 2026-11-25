@@ -169,52 +169,12 @@ class StateQa(RefinementQa):
                 "record_saved": False, "qa_forced_restart_during_retention": False}
 
     def content_viewport(self, root, phase):
-        """Exclude floating page chrome as well as the OS bars/keyboard."""
-        system_view = self.interactive_viewport()
-        parents = self.parents(root)
+        """Exclude the complete fixed header, including its always-visible dates."""
         _, height = self.size()
-        header, footer = {}, {}
-        for label in ("设置", "新增记录"):
-            matches = []
-            for leaf in root.iter("node"):
-                if label not in (leaf.get("text", ""), leaf.get("content-desc", "")):
-                    continue
-                action = leaf
-                while action.get("clickable") != "true" and action in parents:
-                    action = parents[action]
-                if action.get("clickable") == "true" and action.get("enabled", "true") == "true":
-                    rectangle = bounds(action)
-                    if rectangle[1] < rectangle[3] < height // 2:
-                        matches.append(rectangle)
-            require(matches, "Cannot identify the floating header action region: " + label)
-            header[label] = min(matches, key=lambda rectangle: rectangle[1])
-        for label in ("穿搭", "饮食", "点滴"):
-            matches = []
-            for leaf in root.iter("node"):
-                if label not in (leaf.get("text", ""), leaf.get("content-desc", "")):
-                    continue
-                action = leaf
-                while action in parents and not (
-                    action.get("focusable") == "true" and
-                    (action.get("clickable") == "true" or action.get("selected") == "true")
-                ):
-                    action = parents[action]
-                rectangle = bounds(action)
-                if action.get("enabled", "true") == "true" and action.get("focusable") == "true" and \
-                        (action.get("clickable") == "true" or action.get("selected") == "true") and \
-                        height // 2 < rectangle[1] < rectangle[3]:
-                    matches.append(rectangle)
-            require(matches, "Cannot identify the floating bottom tab region: " + label)
-            footer[label] = max(matches, key=lambda rectangle: rectangle[1])
-        gap = max(1, round(12 * self.original["density"] / 160))
-        viewport = (system_view[0], max(system_view[1], max(item[3] for item in header.values()) + gap),
-                    system_view[2], min(system_view[3], min(item[1] for item in footer.values()) - gap))
-        require(viewport[0] < viewport[2] and viewport[1] < viewport[3], "Page chrome leaves no usable content region")
-        observation = {"phase": phase, "bounds": viewport, "system_interactive_bounds": system_view,
-                       "header_action_bounds": header, "bottom_tab_bounds": footer, "safety_gap_px": gap}
-        self.report.setdefault("content_viewport_observations", []).append(observation)
-        self.flush_report()
-        return viewport
+        names = [(bounds(node)[1], node.get("text")) for node in root.iter("node")
+                 if node.get("text") in ("穿搭", "饮食", "点滴") and 0 < bounds(node)[3] < height // 2]
+        require(names, "Cannot identify the current fixed home header")
+        return self.fixed_content_viewport(root, min(names)[1], phase)
 
     @staticmethod
     def fully_inside(rectangle, viewport):
@@ -293,8 +253,9 @@ class StateQa(RefinementQa):
         self.scroll_up()
         self.scroll_up()
         root, _ = self.dump()
-        require(not any("回到今天" == text or "今天" == text for text in self.texts(root)),
-                "Meal header did not collapse; a scrolled state was not established")
+        controls = self.header_geometry("饮食", root)["date_controls"]
+        require("前一天" in controls and "后一天" in controls,
+                "The fixed meal date controls disappeared after scrolling")
         return self.capture_content_anchor()
 
     def test_system_home_position(self):

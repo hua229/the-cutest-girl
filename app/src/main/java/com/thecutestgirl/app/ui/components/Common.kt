@@ -4,7 +4,6 @@ import com.thecutestgirl.app.ui.theme.appPalette
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.layout.Layout
 import android.content.Context
 import androidx.compose.runtime.getValue
@@ -296,17 +295,15 @@ fun PartnerMark(name: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** 大标题与右侧设置、新增操作；滚动时只压缩标题字号。 */
+/** 固定大标题与右侧设置、新增操作。 */
 @Composable
 fun PageHeader(
     title: String,
     modifier: Modifier = Modifier,
-    collapsed: Boolean = false,
     onClick: (() -> Unit)? = null,
     onOpenSettings: (() -> Unit)? = null,
     onAdd: (() -> Unit)? = null
 ) {
-    val titleSize by animateFloatAsState(if (collapsed) 20f else 32f, label = "pageTitleSize")
     Row(
         modifier = modifier.fillMaxWidth().heightIn(min = 64.dp)
             .padding(top = 8.dp, bottom = 8.dp),
@@ -322,7 +319,7 @@ fun PageHeader(
             Text(
                 title,
                 style = MaterialTheme.typography.headlineLarge.copy(
-                    fontSize = titleSize.sp, lineHeight = (titleSize * 1.2f).sp,
+                    fontSize = 32.sp, lineHeight = 38.4.sp,
                     fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,

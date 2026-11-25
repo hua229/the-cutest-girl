@@ -111,6 +111,53 @@ def png_luminance(path):
     return round(sum(samples) / len(samples), 2)
 
 
+def png_region_digest(path, rectangle):
+    """Hash rendered pixels in a title rectangle, independent of UIA node merging."""
+    import hashlib
+    raw = Path(path).read_bytes()
+    offset, compressed, dimensions = 8, [], None
+    require(raw[:8] == b"\x89PNG\r\n\x1a\n", "Invalid screenshot PNG")
+    while offset + 12 <= len(raw):
+        length = struct.unpack_from(">I", raw, offset)[0]
+        kind, payload = raw[offset + 4:offset + 8], raw[offset + 8:offset + 8 + length]
+        if kind == b"IHDR":
+            dimensions = struct.unpack(">IIBBBBB", payload)
+        elif kind == b"IDAT":
+            compressed.append(payload)
+        offset += length + 12
+    require(dimensions is not None, "Missing PNG dimensions")
+    width, height, depth, color, _, _, interlace = dimensions
+    require(depth == 8 and color in (2, 6) and interlace == 0, "Unsupported PNG layout")
+    left, top, right, bottom = rectangle
+    require(0 <= left < right <= width and 0 <= top < bottom <= height, "Invalid title region")
+    channels = 4 if color == 6 else 3
+    stride = width * channels
+    data, previous, digest = zlib.decompress(b"".join(compressed)), bytearray(stride), hashlib.sha256()
+    for y in range(bottom):
+        start = y * (stride + 1)
+        filter_type = data[start]
+        row = bytearray(data[start + 1:start + 1 + stride])
+        require(filter_type in range(5), "Invalid PNG filter")
+        if filter_type:
+            for x in range(stride):
+                a, b, c = row[x - channels] if x >= channels else 0, previous[x], previous[x - channels] if x >= channels else 0
+                if filter_type == 1:
+                    predictor = a
+                elif filter_type == 2:
+                    predictor = b
+                elif filter_type == 3:
+                    predictor = (a + b) // 2
+                else:
+                    p = a + b - c
+                    distances = (abs(p - a), abs(p - b), abs(p - c))
+                    predictor = (a, b, c)[distances.index(min(distances))]
+                row[x] = (row[x] + predictor) & 255
+        if top <= y:
+            digest.update(row[left * channels:right * channels])
+        previous = row
+    return digest.hexdigest()
+
+
 class UiQa:
     def __init__(self, adb_path, serial, output):
         require(PACKAGE == "com.thecutestgirl.app.verification.iosui" and PACKAGE != PRODUCTION_PACKAGE,

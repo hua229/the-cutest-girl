@@ -1,11 +1,8 @@
 package com.thecutestgirl.app.ui.components
 
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.runtime.setValue
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -199,23 +196,15 @@ fun Modifier.quietTopAppBar(): Modifier {
     }
 }
 
-private val CollapsedBarCorner = 16.dp
-
-/** 保持页头全宽，滚动折叠标题与日期时，右侧操作始终可见。 */
+/** 固定页头使用整块页面底色，不呈现独立框体，也不透出下方滚动内容。 */
 @Composable
 fun FloatingTopBar(
     modifier: Modifier = Modifier,
-    collapsed: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val barCorner by animateDpAsState(
-        targetValue = if (collapsed) CollapsedBarCorner else 24.dp,
-        animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing), label = "topBarCorner"
-    )
-    Column(modifier = modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)
-        .clip(RoundedCornerShape(barCorner)).background(
-            if (collapsed) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.background
-        ).padding(bottom = 4.dp), content = content)
+    Column(modifier = modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)
+        .padding(horizontal = 20.dp, vertical = 8.dp)
+        .padding(bottom = 4.dp), content = content)
 }
 
 // ---------------- 按钮 ----------------

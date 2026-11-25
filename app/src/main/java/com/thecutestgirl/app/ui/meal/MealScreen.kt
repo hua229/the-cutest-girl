@@ -3,12 +3,6 @@
 import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -85,8 +79,6 @@ import com.thecutestgirl.app.ui.components.MatchDialogSystemBars
 import com.thecutestgirl.app.ui.components.PartnerMark
 import com.thecutestgirl.app.ui.components.PhotoImage
 import com.thecutestgirl.app.ui.components.rememberToday
-import com.thecutestgirl.app.ui.components.UiSpringDamping
-import com.thecutestgirl.app.ui.components.UiSpringStiffness
 import com.thecutestgirl.app.ui.components.solidCard
 import com.thecutestgirl.app.ui.components.PhotoSyncPlaceholder
 import com.thecutestgirl.app.ui.components.PhotoViewerDialog
@@ -131,7 +123,7 @@ fun MealDuotoneIcon(mealType: Int, size: Dp = 20.dp, modifier: Modifier = Modifi
  */
 
 /**
- * 饮食页（v2.4.5 顶栏折叠 + 玻璃化）：每个餐次下分开显示两个人的记录——
+ * 饮食页：页头与日期导航始终显示，每个餐次下分开显示两个人的记录——
  * 「我的」随时可记录/编辑，「对方的」自动从云端同步过来、只查看。
  * 两个人各记各的，互不覆盖。
  */
@@ -191,7 +183,7 @@ fun MealScreen(
         PhotoViewerDialog(context = context, name = name, onDismiss = { viewerPhoto = null })
     }
 
-    // 列表滚动状态：驱动顶栏折叠（只有"是否滚动过"这个布尔值参与重组）
+    // 滚动状态仅决定标题是否可点击回顶。
     val listState = rememberLazyListState()
     val topBarScope = rememberCoroutineScope()
     val scrolled by remember {
@@ -212,10 +204,10 @@ fun MealScreen(
         addVm.addSheetMealType = mealType
     }
 
-    // 只记录展开态高度：折叠动画期间不再改 contentPadding
-    var expandedHeaderHeightPx by rememberSaveable { mutableIntStateOf(0) }
+    // 保留实测高度，避免从设置返回时内容起点跳动。
+    var headerHeightPx by rememberSaveable { mutableIntStateOf(0) }
     val density = LocalDensity.current
-    val topArea = with(density) { expandedHeaderHeightPx.toDp() } + 10.dp
+    val topArea = with(density) { headerHeightPx.toDp() } + 10.dp
 
     Box(modifier = Modifier.fillMaxSize()) {
         // ---------- 内容区（模糊采样源，只服务底部液态玻璃导航栏）----------
@@ -254,45 +246,34 @@ fun MealScreen(
             }
         }
 
-        // ---------- 悬浮顶栏：滚动后收起日期行与副标题 ----------
+        // ---------- 固定页头与日期导航 ----------
         FloatingTopBar(
-            collapsed = scrolled,
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .onSizeChanged { if (!scrolled) expandedHeaderHeightPx = it.height }
+                .onSizeChanged { headerHeightPx = it.height }
         ) {
             PageHeader(
                 title = "饮食",
-                collapsed = scrolled,
                 onOpenSettings = onOpenSettings,
                 onAdd = { showMealTypePicker = true },
-                // 收起态点标题回到顶部，右侧保留设置与新增。
+                // 滚动后点击标题回到顶部。
                 onClick = if (scrolled) ({
                     topBarScope.launch { listState.animateScrollToItem(0) }
                 }) else null
             )
-            AnimatedVisibility(
-                visible = !scrolled,
-                enter = fadeIn() + expandVertically(expandFrom = Alignment.Top),
-                exit = fadeOut() + shrinkVertically(
-                    animationSpec = spring(dampingRatio = UiSpringDamping, stiffness = UiSpringStiffness),
-                    shrinkTowards = Alignment.Top
-                )
-            ) {
-                val isToday = date == today
-                DateNavRow(
-                    label = "${date.toCnShort()} ${date.toWeekday()}",
-                    // 今天时是静态胶囊徽标；不是今天时变成可点的「回到今天」胶囊按钮
-                    subLabel = if (isToday) null else "回到今天",
-                    subLabelClickable = !isToday,
-                    onSubLabelClick = { vm.setDate(LocalDate.now()) },
-                    onLabelClick = { showDatePicker = true },
-                    onPrev = vm::previousDay,
-                    onNext = vm::nextDay,
-                    prevContentDescription = "前一天",
-                    nextContentDescription = "后一天"
-                )
-            }
+            val isToday = date == today
+            DateNavRow(
+                label = "${date.toCnShort()} ${date.toWeekday()}",
+                // 今天时是静态胶囊徽标；不是今天时变成可点的「回到今天」胶囊按钮。
+                subLabel = if (isToday) null else "回到今天",
+                subLabelClickable = !isToday,
+                onSubLabelClick = { vm.setDate(LocalDate.now()) },
+                onLabelClick = { showDatePicker = true },
+                onPrev = vm::previousDay,
+                onNext = vm::nextDay,
+                prevContentDescription = "前一天",
+                nextContentDescription = "后一天"
+            )
         }
     }
 

@@ -5,12 +5,6 @@ import androidx.compose.material3.AlertDialog
 import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -84,8 +78,6 @@ import com.thecutestgirl.app.ui.components.SheetDateRow
 import com.thecutestgirl.app.ui.components.SheetPhotoPicker
 import com.thecutestgirl.app.ui.components.SheetTextField
 import com.thecutestgirl.app.ui.components.SoftCapsuleButton
-import com.thecutestgirl.app.ui.components.UiSpringDamping
-import com.thecutestgirl.app.ui.components.UiSpringStiffness
 import com.thecutestgirl.app.ui.components.solidCard
 import com.thecutestgirl.app.ui.components.toCnShort
 import com.thecutestgirl.app.ui.components.toWeekday
@@ -96,15 +88,11 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 
-/**
- * v2.5.3：顶栏高度不再写死常量（原来 196dp 是按字号和 padding 手算的，改一次字号就得重算一次，
- * 而且算错就是首条内容被玻璃盖住）。改成用 onSizeChanged 实测顶栏高度，内容起点 = 实测 + 10dp。
- * 顶栏折叠时高度变小，留白自动跟着收，不会留下一条空档。
- */
+/** 固定页头通过 onSizeChanged 实测高度，内容起点为实测高度加 10dp。 */
 
 
 /**
- * 穿搭页（v2.4.4 建立，v2.4.5 顶栏折叠 + 玻璃化）：按**天**聚合的记录视图。
+ * 穿搭页：按**天**聚合的记录视图，页头与日期导航始终显示。
  * - 悬浮玻璃顶栏：月份行 + 日期条，滚动后整块收起，只留标题行
  * - 列表以「日期」为分组单位，每天一组，组内是这一天的全部照片（两列 4:5）
  * - 「记穿搭」把当前选中日期带进上传页，新照片统一归到那一天
@@ -194,7 +182,7 @@ fun OutfitScreen(
         )
     }
 
-    // 列表滚动状态：用来驱动顶栏折叠（只有"是否滚动过"这一个布尔值参与重组，不会每帧重组）
+    // 滚动状态仅决定标题是否可点击回顶。
     val listState = rememberLazyListState()
     val topBarScope = rememberCoroutineScope()
     val scrolled by remember {
@@ -204,10 +192,10 @@ fun OutfitScreen(
     }
     // 顶栏 / FAB 共用的模糊采样源已移除：底栏的采样源在 AppRoot，页面内再挂一份是纯开销
 
-    // 只记录展开态高度：折叠动画期间不再改 contentPadding，避免整表每帧重排
-    var expandedHeaderHeightPx by rememberSaveable { mutableIntStateOf(0) }
+    // 保留实测高度，避免从设置返回时内容起点跳动。
+    var headerHeightPx by rememberSaveable { mutableIntStateOf(0) }
     val density = LocalDensity.current
-    val topArea = with(density) { expandedHeaderHeightPx.toDp() } + 10.dp
+    val topArea = with(density) { headerHeightPx.toDp() } + 10.dp
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -266,54 +254,40 @@ fun OutfitScreen(
 
             // ---------- 统一页头与日期导航 ----------
             FloatingTopBar(
-                collapsed = scrolled,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .onSizeChanged { if (!scrolled) expandedHeaderHeightPx = it.height }
+                    .onSizeChanged { headerHeightPx = it.height }
             ) {
                 PageHeader(
                     title = "穿搭",
-                    collapsed = scrolled,
                     onOpenSettings = onOpenSettings,
                     onAdd = { openAddSheet(selectedDate) },
-                    // 收起态点标题回到顶部，右侧保留设置与新增。
+                    // 滚动后点击标题回到顶部。
                     onClick = if (scrolled) ({
                         topBarScope.launch { listState.animateScrollToItem(0) }
                     }) else null
                 )
-                // 滚动后把「月份行 + 日期条」整块收起，只留标题行
-                AnimatedVisibility(
-                    visible = !scrolled,
-                    enter = fadeIn() + expandVertically(expandFrom = Alignment.Top),
-                    exit = fadeOut() + shrinkVertically(
-                        animationSpec = spring(dampingRatio = UiSpringDamping, stiffness = UiSpringStiffness),
-                        shrinkTowards = Alignment.Top
-                    )
-                ) {
-                    Column {
-                        val isCurrentMonth = month == YearMonth.from(today)
-                        DateNavRow(
-                            label = "${month.year}年${month.monthValue}月",
-                            subLabel = if (isCurrentMonth) null else "回到本月",
-                            subLabelClickable = !isCurrentMonth,
-                            onSubLabelClick = { vm.toCurrentMonth() },
-                            onLabelClick = { showMonthPicker = true },
-                            onPrev = vm::previousMonth,
-                            onNext = vm::nextMonth,
-                            prevContentDescription = "上个月",
-                            nextContentDescription = "下个月"
-                        )
-                        // 切换 / 选择日期：横向日期条，有记录的日期带小圆点
-                        DayStrip(
-                            month = month,
-                            daysWithPhotos = daysWithPhotos,
-                            selected = selectedDate,
-                            today = today,
-                            onSelect = vm::setDate,
-                            modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
-                        )
-                    }
-                }
+                val isCurrentMonth = month == YearMonth.from(today)
+                DateNavRow(
+                    label = "${month.year}年${month.monthValue}月",
+                    subLabel = if (isCurrentMonth) null else "回到本月",
+                    subLabelClickable = !isCurrentMonth,
+                    onSubLabelClick = { vm.toCurrentMonth() },
+                    onLabelClick = { showMonthPicker = true },
+                    onPrev = vm::previousMonth,
+                    onNext = vm::nextMonth,
+                    prevContentDescription = "上个月",
+                    nextContentDescription = "下个月"
+                )
+                // 切换 / 选择日期：横向日期条，有记录的日期带小圆点。
+                DayStrip(
+                    month = month,
+                    daysWithPhotos = daysWithPhotos,
+                    selected = selectedDate,
+                    today = today,
+                    onSelect = vm::setDate,
+                    modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
+                )
             }
 
         }
