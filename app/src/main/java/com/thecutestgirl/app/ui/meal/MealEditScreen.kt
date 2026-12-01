@@ -121,7 +121,7 @@ fun MealEditScreen(
                 replyAuthorName = vm.replyAuthorName,
                 reply = vm.reply,
                 onReplyChange = { vm.reply = it; hasChanges = true },
-                replyEditable = !vm.amUploader,
+                replyEditable = vm.replyEditable,
                 replyLabel = "评论",
                 photoEditable = vm.amUploader,
                 // 与饮食列表卡一致：3:2，避免列表/编辑页裁切跳变

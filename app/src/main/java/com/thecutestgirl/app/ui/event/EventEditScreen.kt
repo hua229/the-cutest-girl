@@ -171,7 +171,7 @@ fun EventEditScreen(id: String?, onDone: () -> Unit) {
                         replyAuthorName = vm.replyAuthorName,
                         reply = vm.reply,
                         onReplyChange = { vm.reply = it; hasChanges = true },
-                        replyEditable = !vm.amUploader,
+                        replyEditable = vm.replyEditable,
                         replyLabel = "评论",
                         photoEditable = vm.amUploader,
                         // 与点滴列表卡一致：3:2
@@ -196,7 +196,7 @@ fun EventEditScreen(id: String?, onDone: () -> Unit) {
                     CommentField(
                         value = vm.reply,
                         onValueChange = { vm.reply = it; hasChanges = true },
-                        editable = !vm.amUploader,
+                        editable = vm.replyEditable,
                         authorName = vm.replyAuthorName
                     )
                 }

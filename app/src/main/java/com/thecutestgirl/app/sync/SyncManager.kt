@@ -116,23 +116,8 @@ internal fun unexpectedSyncFailure(cause: Throwable): SyncEngine.Result {
 
 object SyncRunner {
 
-    suspend fun runOnce(context: Context): SyncEngine.Result {
-        // P2-2：结构化状态供 UI 收集；字符串版本仍写入 SettingsStore 兼容旧版本
-        SyncStatusStore.markRunning()
-        val result = try {
-            SyncEngine(context.applicationContext).syncOnce()
-        } catch (e: CancellationException) {
-            SyncStatusStore.markFailure("同步已中断，请重试", retryable = true)
-            throw e
-        } catch (e: Exception) {
-            unexpectedSyncFailure(e)
-        }
-        SyncStatusStore.markResult(result)
-        if (result.partnerNew.isNotEmpty()) {
-            PartnerNotifier.notify(context.applicationContext, result.partnerNew)
-        }
-        return result
-    }
+    suspend fun runOnce(context: Context): SyncEngine.Result =
+        SyncEngine.syncOnceAndNotify(context.applicationContext)
 }
 
 /** 真正干活的同步任务：跑同步 → 对方有新内容就发系统通知 */

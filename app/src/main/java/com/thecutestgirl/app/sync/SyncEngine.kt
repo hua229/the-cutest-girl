@@ -14,6 +14,7 @@ import com.thecutestgirl.app.data.parseSyncRecord
 import com.thecutestgirl.app.data.noteVersionOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -150,43 +151,70 @@ class SyncEngine(private val context: Context) {
             user: String,
             pass: String
         ): DavTestResult = withContext(Dispatchers.IO) {
-            try {
-                val changed = SettingsStore.davConfigChanged(context, url, user, pass)
-                val candidate = WebDavClient(
-                    url.trim().ifBlank { SettingsStore.DEFAULT_DAV_URL },
-                    user.trim(),
-                    pass
-                )
-                when (val test = candidate.testConnection()) {
-                    is DavResult.Err -> return@withContext DavTestResult.Failure(test.error.userMessage())
-                    is DavResult.Ok -> Unit
-                }
-                if (changed) {
-                    val dirsOk = candidate.mkcol("thecutestgirl") is DavResult.Ok &&
-                        candidate.mkcol("thecutestgirl/records") is DavResult.Ok &&
-                        candidate.mkcol("thecutestgirl/photos") is DavResult.Ok &&
-                        candidate.listDir("thecutestgirl/records") is DavResult.Ok &&
-                        candidate.listDir("thecutestgirl/photos") is DavResult.Ok
-                    if (!dirsOk) {
-                        return@withContext DavTestResult.Failure(
-                            "云端目录建不出来：请检查账号、配额或网络"
-                        )
+            syncMutex.withLock {
+                SyncStatusStore.markRunning()
+                val result = try {
+                    val changed = SettingsStore.davConfigChanged(context, url, user, pass)
+                    val candidate = WebDavClient(
+                        url.trim().ifBlank { SettingsStore.DEFAULT_DAV_URL },
+                        user.trim(),
+                        pass
+                    )
+                    val test = candidate.testConnection()
+                    val dirsOk = !changed || (test is DavResult.Ok && prepareDavDirectories(candidate))
+                    ensureActive()
+                    when {
+                        test is DavResult.Err -> DavTestResult.Failure(test.error.userMessage())
+                        !dirsOk -> DavTestResult.Failure("云端目录建不出来：请检查账号、配额或网络")
+                        else -> {
+                            SettingsStore.saveDavConfig(context, url, user, pass)
+                            if (changed) {
+                                SyncStateStore.resetForNewEndpoint(context)
+                                SettingsStore.clearFirstSyncDone(context)
+                                SyncStateStore.setDirsReady(context, true)
+                            }
+                            DavTestResult.Ok(changed)
+                        }
                     }
+                } catch (e: CancellationException) {
+                    SyncStatusStore.markFailure("连接已中断，请重试", retryable = true)
+                    throw e
+                } catch (e: Exception) {
+                    DavTestResult.Failure(
+                        e.message?.takeIf { it.isNotBlank() } ?: "连接失败，请稍后重试"
+                    )
                 }
-                SettingsStore.saveDavConfig(context, url, user, pass)
-                if (changed) {
-                    SyncStateStore.resetForNewEndpoint(context)
-                    SettingsStore.clearFirstSyncDone(context)
-                    SyncStateStore.setDirsReady(context, true)
+                when (result) {
+                    is DavTestResult.Ok -> SyncStatusStore.markSuccess("同步已开启")
+                    is DavTestResult.Failure -> SyncStatusStore.markFailure(result.message, retryable = false)
                 }
-                DavTestResult.Ok(changed)
+                result
+            }
+        }
+
+        private fun prepareDavDirectories(dav: WebDavClient): Boolean =
+            dav.mkcol("thecutestgirl") is DavResult.Ok &&
+                dav.mkcol("thecutestgirl/records") is DavResult.Ok &&
+                dav.mkcol("thecutestgirl/photos") is DavResult.Ok &&
+                dav.listDir("thecutestgirl/records") is DavResult.Ok &&
+                dav.listDir("thecutestgirl/photos") is DavResult.Ok
+
+        /** 在释放锁前发布结果并完成通知去重，避免旧端点的状态跨到新端点。 */
+        internal suspend fun syncOnceAndNotify(context: Context): Result = syncMutex.withLock {
+            SyncStatusStore.markRunning()
+            val result = try {
+                SyncEngine(context).syncOnceLocked()
             } catch (e: CancellationException) {
+                SyncStatusStore.markFailure("同步已中断，请重试", retryable = true)
                 throw e
             } catch (e: Exception) {
-                DavTestResult.Failure(
-                    e.message?.takeIf { it.isNotBlank() } ?: "连接失败，请稍后重试"
-                )
+                unexpectedSyncFailure(e)
             }
+            SyncStatusStore.markResult(result)
+            if (result.partnerNew.isNotEmpty()) {
+                PartnerNotifier.notify(context, result.partnerNew)
+            }
+            result
         }
     }
 
@@ -206,11 +234,7 @@ class SyncEngine(private val context: Context) {
             // 建目录 + 真列一次才算成功；失败则保持/写回 dirsReady=false，下一轮重试。
             // 只有目录准备失败才重置标记（见 catch），普通网络失败不重置，避免每轮多 3 次 MKCOL。
             if (!SyncStateStore.dirsReady(context)) {
-                val dirsOk = dav.mkcol("thecutestgirl") is DavResult.Ok &&
-                    dav.mkcol("thecutestgirl/records") is DavResult.Ok &&
-                    dav.mkcol("thecutestgirl/photos") is DavResult.Ok &&
-                    dav.listDir("thecutestgirl/records") is DavResult.Ok &&
-                    dav.listDir("thecutestgirl/photos") is DavResult.Ok
+                val dirsOk = prepareDavDirectories(dav)
                 SyncStateStore.setDirsReady(context, dirsOk)
                 if (!dirsOk) {
                     throw DirectorySetupException("云端目录准备失败，请检查账号、配额或网络")
@@ -927,11 +951,7 @@ class SyncEngine(private val context: Context) {
         )
         if (dav.testConnection() is DavResult.Err) return@withContext false
         if (!prepareDirectories) return@withContext true
-        val ok = dav.mkcol("thecutestgirl") is DavResult.Ok &&
-            dav.mkcol("thecutestgirl/records") is DavResult.Ok &&
-            dav.mkcol("thecutestgirl/photos") is DavResult.Ok &&
-            dav.listDir("thecutestgirl/records") is DavResult.Ok &&
-            dav.listDir("thecutestgirl/photos") is DavResult.Ok
+        val ok = prepareDavDirectories(dav)
         if (ok) SyncStateStore.setDirsReady(context, true)
         ok
     }

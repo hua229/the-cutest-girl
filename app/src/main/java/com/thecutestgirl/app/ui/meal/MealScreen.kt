@@ -84,6 +84,7 @@ import com.thecutestgirl.app.ui.components.PhotoSyncPlaceholder
 import com.thecutestgirl.app.ui.components.PhotoViewerDialog
 import com.thecutestgirl.app.ui.components.toCnShort
 import com.thecutestgirl.app.ui.components.toWeekday
+import com.thecutestgirl.app.ui.isRecordUploader
 import java.time.LocalDate
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.layout.onSizeChanged
@@ -229,17 +230,16 @@ fun MealScreen(
                 modifier = Modifier.fillMaxSize()
             ) {
                 items(3) { mealType ->
-                    val mine = meals.firstOrNull { it.mealType == mealType && it.origin == myDeviceId }
-                    val theirs = meals.filter { it.mealType == mealType && it.origin != myDeviceId }
+                    val (mine, theirs) = meals.filter { it.mealType == mealType }
+                        .partition { isRecordUploader(it.origin, myDeviceId) }
                     MealSection(
                         mealType = mealType,
                         mine = mine,
                         theirs = theirs,
                         syncFailed = syncFailed,
                         onRetry = retrySync,
-                        onEditMine = { onOpenMeal(date, mealType, mine?.id) },
                         onAddMine = { openAddSheet(mealType) },
-                        onOpenTheirs = { record -> onOpenMeal(date, mealType, record.id) },
+                        onOpenRecord = { record -> onOpenMeal(date, mealType, record.id) },
                         onViewPhoto = { name -> viewerPhoto = name }
                     )
                 }
@@ -292,7 +292,9 @@ fun MealScreen(
                 Text("记录饮食", style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.padding(bottom = 8.dp))
                 MEAL_NAMES.forEachIndexed { type, name ->
-                    val mine = meals.firstOrNull { it.mealType == type && it.origin == myDeviceId }
+                    val mine = meals.firstOrNull {
+                        it.mealType == type && isRecordUploader(it.origin, myDeviceId)
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth().solidCard(cornerRadius = 16.dp)
                             .clickable(role = Role.Button) {
@@ -368,13 +370,12 @@ fun MealScreen(
 @Composable
 private fun MealSection(
     mealType: Int,
-    mine: MealRecord?,
+    mine: List<MealRecord>,
     theirs: List<MealRecord>,
     syncFailed: Boolean,
     onRetry: () -> Unit,
-    onEditMine: () -> Unit,
     onAddMine: () -> Unit,
-    onOpenTheirs: (MealRecord) -> Unit,
+    onOpenRecord: (MealRecord) -> Unit,
     onViewPhoto: (String) -> Unit
 ) {
     Column {
@@ -386,17 +387,7 @@ private fun MealSection(
         }
         Spacer(Modifier.height(8.dp))
 
-        // ---- 我的 ----
-        if (mine != null) {
-            MealContentCard(
-                record = mine,
-                clickable = true,
-                syncFailed = syncFailed,
-                onRetry = onRetry,
-                onClick = onEditMine,
-                onViewPhoto = onViewPhoto
-            )
-        } else {
+        if (mine.isEmpty()) {
             // 未记录的餐次保留直接添加入口。
             Row(
                 modifier = Modifier
@@ -421,16 +412,15 @@ private fun MealSection(
             }
         }
 
-        // ---- 对方的（同步来的，只查看）----
-        theirs.forEach { record ->
-            Spacer(Modifier.height(8.dp))
+        (mine + theirs).forEachIndexed { index, record ->
+            if (index > 0 || mine.isEmpty()) Spacer(Modifier.height(8.dp))
             MealContentCard(
-                isPartner = true,
+                isPartner = index >= mine.size,
                 record = record,
                 clickable = true,
                 syncFailed = syncFailed,
                 onRetry = onRetry,
-                onClick = { onOpenTheirs(record) },
+                onClick = { onOpenRecord(record) },
                 onViewPhoto = onViewPhoto
             )
         }

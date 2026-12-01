@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.ui.layout.Layout
+import android.content.ActivityNotFoundException
 import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -85,6 +86,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -940,6 +942,46 @@ private fun PhotoRemoveButton(modifier: Modifier = Modifier, onClick: () -> Unit
     }
 }
 
+/** 相机在前台或处理中返回 null，避免覆盖仍待交付的文件名。 */
+@Composable
+internal fun rememberDraftCameraLauncher(
+    photos: List<String>,
+    onCaptured: suspend (String) -> Unit
+): (() -> Unit)? {
+    val context = LocalContext.current
+    var cameraTarget by rememberSaveable { mutableStateOf<String?>(null) }
+    var capturedPhoto by rememberSaveable { mutableStateOf<String?>(null) }
+    val currentPhotos by rememberUpdatedState(photos)
+    val deliver by rememberUpdatedState(onCaptured)
+
+    val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        cameraTarget?.let { name ->
+            if (ok) capturedPhoto = name else PhotoStore.delete(context, name)
+        }
+        cameraTarget = null
+    }
+    LaunchedEffect(capturedPhoto) {
+        val name = capturedPhoto ?: return@LaunchedEffect
+        val ready = PhotoStore.finishCameraDraft(context, name)
+        if (ready != null && ready !in currentPhotos) deliver(ready)
+        capturedPhoto = null
+    }
+
+    if (cameraTarget != null || capturedPhoto != null) return null
+    return {
+        if (cameraTarget == null && capturedPhoto == null) {
+            val (file, uri) = PhotoStore.newCameraTarget(context, draft = true)
+            cameraTarget = file.name
+            try {
+                takePicture.launch(uri)
+            } catch (_: ActivityNotFoundException) {
+                cameraTarget = null
+                PhotoStore.delete(context, file.name)
+            }
+        }
+    }
+}
+
 /**
  * 图文一体卡片（v2.4.4 建立，v2.4.5 玻璃化；v2.8.0 拆出「备注 / 评论」双区）。
  *
@@ -995,40 +1037,24 @@ fun PhotoNoteCard(
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
-    var cameraTarget by remember { mutableStateOf<File?>(null) }
     var viewerPhoto by remember { mutableStateOf<String?>(null) }
-    // 结果回调是在外部线程回来的，用 rememberUpdatedState 保证追加的是最新的照片列表
     val currentPhotos by rememberUpdatedState(photos)
+    val updatePhotos by rememberUpdatedState(onPhotosChanged)
 
-    val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        val file = cameraTarget
-        if (ok && file != null && file.exists() && file.length() > 0) {
-            // 拍出来的原图很大，压缩后再使用
-            scope.launch {
-                withContext(Dispatchers.IO) { PhotoStore.compressInPlace(file) }
-                val draftName = PhotoStore.makeDraft(context, file)
-                val (next, orphans) = nextPhotoList(currentPhotos, listOf(draftName), maxPhotos)
-                onPhotosChanged(next)
-                // 只清理本次新增里被丢弃的；被替换的旧图仍被数据库引用，
-                // 保存成功后才由 ViewModel 删除（否则取消编辑会把原记录弄坏）
-                withContext(Dispatchers.IO) {
-                    orphans.filter { it == draftName }.forEach { PhotoStore.delete(context, it) }
-                }
-            }
-        } else {
-            file?.delete()
+    suspend fun deliver(names: List<String>) {
+        val (next, orphans) = nextPhotoList(currentPhotos, names, maxPhotos)
+        updatePhotos(next)
+        // 被替换的旧图仍被数据库引用，保存成功后由 ViewModel 删除。
+        withContext(Dispatchers.IO) {
+            orphans.filter { it in names }.forEach { PhotoStore.delete(context, it) }
         }
     }
+
+    val launchCamera = rememberDraftCameraLauncher(photos) { deliver(listOf(it)) }
     val pickSingle = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
             scope.launch {
-                PhotoStore.saveFromUri(context, uri, draft = true)?.let { name ->
-                    val (next, orphans) = nextPhotoList(currentPhotos, listOf(name), maxPhotos)
-                    onPhotosChanged(next)
-                    withContext(Dispatchers.IO) {
-                        orphans.filter { it == name }.forEach { PhotoStore.delete(context, it) }
-                    }
-                }
+                PhotoStore.saveFromUri(context, uri, draft = true)?.let { deliver(listOf(it)) }
             }
         }
     }
@@ -1043,18 +1069,9 @@ fun PhotoNoteCard(
                 // 先按剩余名额截断，再复制进私有目录，避免「复制了又丢弃」产生孤儿文件
                 val remaining = (maxPhotos - currentPhotos.size).coerceAtLeast(1)
                 val saved = uris.take(remaining).mapNotNull { PhotoStore.saveFromUri(context, it, draft = true) }
-                if (saved.isNotEmpty()) {
-                    val (next, orphans) = nextPhotoList(currentPhotos, saved, maxPhotos)
-                    onPhotosChanged(next)
-                    withContext(Dispatchers.IO) { orphans.forEach { PhotoStore.delete(context, it) } }
-                }
+                if (saved.isNotEmpty()) deliver(saved)
             }
         }
-    }
-    val launchCamera = {
-        val (file, uri) = PhotoStore.newCameraTarget(context)
-        cameraTarget = file
-        takePicture.launch(uri)
     }
     val launchGallery: () -> Unit = {
         val request = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -1097,6 +1114,7 @@ fun PhotoNoteCard(
                 ) {
                     SoftCapsuleButton(
                         onClick = launchGallery,
+                        enabled = launchCamera != null,
                         modifier = Modifier.weight(1f),
                         cornerRadius = 12.dp,
                         contentPadding = PaddingValues(horizontal = 16.dp)
@@ -1116,7 +1134,8 @@ fun PhotoNoteCard(
                         )
                     }
                     SoftCapsuleButton(
-                        onClick = launchCamera,
+                        onClick = { launchCamera?.invoke() },
+                        enabled = launchCamera != null,
                         modifier = Modifier.weight(1f),
                         cornerRadius = 12.dp,
                         contentPadding = PaddingValues(horizontal = 16.dp)
@@ -1212,6 +1231,7 @@ fun PhotoNoteCard(
             ) {
                 SoftCapsuleButton(
                     onClick = launchGallery,
+                    enabled = launchCamera != null,
                     modifier = Modifier.weight(1f),
                     cornerRadius = 12.dp,
                     contentPadding = PaddingValues(horizontal = 16.dp)
@@ -1231,7 +1251,8 @@ fun PhotoNoteCard(
                     )
                 }
                 SoftCapsuleButton(
-                    onClick = launchCamera,
+                    onClick = { launchCamera?.invoke() },
+                    enabled = launchCamera != null,
                     modifier = Modifier.weight(1f),
                     cornerRadius = 12.dp,
                     contentPadding = PaddingValues(horizontal = 16.dp)

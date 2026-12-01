@@ -55,6 +55,15 @@ class DavHandler(BaseHTTPRequestHandler):
             log = path.parent.parent.parent / 'get-log'
             with log.open('a', encoding='utf-8') as handle:
                 handle.write(path.name + "\n")
+            if path.name == 'endpoint-switch-blocked.json':
+                gate = log.parent
+                (gate / 'endpoint-switch-read-started').touch()
+                deadline = time.monotonic() + 20
+                while not (gate / 'endpoint-switch-read-release').exists():
+                    if time.monotonic() >= deadline:
+                        self.reply(503)
+                        return
+                    time.sleep(0.02)
         self.reply(200, path.read_bytes()) if path.is_file() else self.reply(404)
 
     def do_DELETE(self):

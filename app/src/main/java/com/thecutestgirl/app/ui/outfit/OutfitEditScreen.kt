@@ -137,7 +137,7 @@ fun OutfitEditScreen(id: String?, onDone: () -> Unit) {
                 replyAuthorName = vm.replyAuthorName,
                 reply = vm.reply,
                 onReplyChange = { vm.reply = it; hasChanges = true },
-                replyEditable = !vm.amUploader,
+                replyEditable = vm.replyEditable,
                 replyLabel = "评论",
                 // 对方进来只是评论，不该能换掉上传人的照片
                 photoEditable = vm.amUploader

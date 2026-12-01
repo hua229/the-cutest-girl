@@ -57,7 +57,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -77,11 +76,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.thecutestgirl.app.data.PhotoStore
 import com.thecutestgirl.app.ui.theme.TheCutestGirlTheme
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 
 /**
  * 统一的新增记录抽屉（v4.0）。
@@ -325,8 +320,6 @@ fun SheetSegmented(
     }
 }
 
-private val sheetCameraCompression = Mutex()
-
 /** 抽屉照片选择：缩略图 + 相册 / 拍照。 */
 @Composable
 fun SheetPhotoPicker(
@@ -338,8 +331,6 @@ fun SheetPhotoPicker(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
-    var cameraTarget by rememberSaveable { mutableStateOf<String?>(null) }
-    var capturedPhoto by rememberSaveable { mutableStateOf<String?>(null) }
     val currentPhotos by rememberUpdatedState(photos)
     val addPhotos by rememberUpdatedState(onAdd)
 
@@ -355,26 +346,7 @@ fun SheetPhotoPicker(
         addPhotos(accepted)
     }
 
-    val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        cameraTarget?.let { name ->
-            if (ok) capturedPhoto = name else PhotoStore.delete(context, name)
-        }
-        cameraTarget = null
-    }
-    // 保留相机回传的草稿名，压缩期间发生重建也能继续处理同一个文件。
-    LaunchedEffect(capturedPhoto) {
-        val name = capturedPhoto ?: return@LaunchedEffect
-        val file = PhotoStore.file(context, name)
-        if (file.isFile && file.length() > 0) {
-            withContext(Dispatchers.IO) {
-                sheetCameraCompression.withLock { PhotoStore.compressInPlace(file) }
-            }
-            if (name !in currentPhotos) deliver(listOf(name))
-        } else {
-            PhotoStore.delete(context, name)
-        }
-        capturedPhoto = null
-    }
+    val launchCamera = rememberDraftCameraLauncher(photos) { deliver(listOf(it)) }
     val pickSingle = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
             scope.launch { PhotoStore.saveFromUri(context, uri, draft = true)?.let { deliver(listOf(it)) } }
@@ -400,11 +372,6 @@ fun SheetPhotoPicker(
         } else {
             pickSingle.launch(request)
         }
-    }
-    val launchCamera: () -> Unit = {
-        val (file, uri) = PhotoStore.newCameraTarget(context, draft = true)
-        cameraTarget = file.name
-        takePicture.launch(uri)
     }
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -441,7 +408,7 @@ fun SheetPhotoPicker(
                 }
             }
         }
-        val canAdd = photos.size < maxPhotos && cameraTarget == null && capturedPhoto == null
+        val canAdd = photos.size < maxPhotos && launchCamera != null
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SoftCapsuleButton(
                 onClick = launchGallery,
@@ -463,7 +430,7 @@ fun SheetPhotoPicker(
                 )
             }
             SoftCapsuleButton(
-                onClick = launchCamera,
+                onClick = { launchCamera?.invoke() },
                 modifier = Modifier.weight(1f),
                 enabled = canAdd,
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp)

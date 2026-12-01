@@ -4,6 +4,7 @@ import android.app.Application
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.size
@@ -69,14 +70,14 @@ fun SyncSettingsScreen(onBack: () -> Unit) {
     var showPass by form.showPass
     // 同步状态：结构化 StateFlow（P2-2），后台同步完成后本页自动刷新
     val syncStatus by SyncStatusStore.status.collectAsStateWithLifecycle()
-    val statusKind = when (syncStatus.phase) {
+    var busy by remember { mutableStateOf(false) }
+    val statusKind = if (busy) SyncStatusKind.Syncing else when (syncStatus.phase) {
         SyncPhase.Idle -> SyncStatusKind.Idle
         SyncPhase.Running -> SyncStatusKind.Syncing
         SyncPhase.Success -> SyncStatusKind.Success
         SyncPhase.Partial -> SyncStatusKind.Partial
         SyncPhase.Failure -> SyncStatusKind.Failure
     }
-    var busy by remember { mutableStateOf(false) }
     var showEndpointConfirm by remember { mutableStateOf(false) }
     var showSyncHelp by remember { mutableStateOf(false) }
 
@@ -95,28 +96,19 @@ fun SyncSettingsScreen(onBack: () -> Unit) {
 
     fun startTest() {
         busy = true
-        SyncStatusStore.markRunning()
         scope.launch {
             try {
-                when (val result = SyncEngine.verifyAndApplyDavConfig(context, url, user, pass)) {
-                    is SyncEngine.DavTestResult.Ok -> {
-                        SyncStatusStore.markSuccess("同步已开启")
-                        SyncManager.ensurePeriodic(context, force = true)
-                        SyncManager.enqueueNow(context)
-                        requestNotificationIfNeeded()
-                    }
-                    is SyncEngine.DavTestResult.Failure -> {
-                        SyncStatusStore.markFailure(result.message, retryable = false)
-                    }
+                val result = SyncEngine.verifyAndApplyDavConfig(context, url, user, pass)
+                if (result !is SyncEngine.DavTestResult.Ok) return@launch
+                try {
+                    SyncManager.ensurePeriodic(context, force = true)
+                    SyncManager.enqueueNow(context)
+                    requestNotificationIfNeeded()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    Toast.makeText(context, "暂时无法安排同步，请稍后重试", Toast.LENGTH_SHORT).show()
                 }
-            } catch (e: CancellationException) {
-                SyncStatusStore.markFailure("连接已中断，请重试", retryable = true)
-                throw e
-            } catch (e: Exception) {
-                SyncStatusStore.markFailure(
-                    e.message?.takeIf { it.isNotBlank() } ?: "同步失败，请稍后重试",
-                    retryable = true
-                )
             } finally {
                 busy = false
             }
@@ -217,7 +209,7 @@ fun SyncSettingsScreen(onBack: () -> Unit) {
             }
         )
 
-        val syncDetail = when (syncStatus.phase) {
+        val syncDetail = if (busy) null else when (syncStatus.phase) {
             SyncPhase.Partial -> buildString {
                 if (syncStatus.pending > 0) append("还有 ${syncStatus.pending} 条待重传")
                 if (syncStatus.skipped > 0) {
@@ -237,7 +229,7 @@ fun SyncSettingsScreen(onBack: () -> Unit) {
         }
         SyncStatusBar(
             kind = statusKind,
-            subText = relativeSyncTime(syncStatus.at),
+            subText = if (busy) "" else relativeSyncTime(syncStatus.at),
             reason = syncDetail,
             onRetry = retrySync
         )

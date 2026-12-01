@@ -7,13 +7,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
+import androidx.room.withTransaction
 import com.thecutestgirl.app.data.AppDatabase
 import com.thecutestgirl.app.data.OutfitRecord
 import com.thecutestgirl.app.data.PhotoStore
 import com.thecutestgirl.app.data.SettingsStore
-import com.thecutestgirl.app.data.Tombstone
 import com.thecutestgirl.app.data.parseRecordDate
 import com.thecutestgirl.app.sync.SyncManager
+import com.thecutestgirl.app.ui.EditRecordBaseline
+import com.thecutestgirl.app.ui.EditRecordState
+import com.thecutestgirl.app.ui.isRecordUploader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -131,135 +134,99 @@ class OutfitEditViewModel(app: Application, state: SavedStateHandle) : AndroidVi
     /** 对方写的评论：上传人只读 */
     var reply by savedString(state, "reply")
 
-    private var editingId: String? = null
-    private var editingCreatedAt: Long = 0
-    private var editingOrigin: String = ""
-    private var editingOriginName: String = ""
-    private var originalPhoto: String? = null
-    private var originalReply: String = ""
-    private var originalReplyAt: Long = 0L
-    private var originalReplyName: String = ""
-    private var originalNote: String = ""
-    private var myDeviceId: String = ""
+    private val editor = EditRecordState(app, state, viewModelScope)
 
-    /**
-     * 我是不是这条记录的上传人（新建时当然是我）。
-     * 备注区只有上传人能写、评论区只有对方能写，界面与保存逻辑都按这个开关走。
-     */
-    val amUploader: Boolean
-        get() = editingId == null ||
-            editingOrigin.isBlank() ||
-            editingOrigin == "local" ||
-            editingOrigin == myDeviceId
-
-    /**
-     * 备注区永远是上传人写的：我不是上传人时贴对方昵称，我上传时不贴标签。
-     *
-     * v2.8.2 曾按 noteDevice「谁写的谁能改」，结果把「对方上传的照片 + 我写的备注」变成我也能改，
-     * 等于让评论者改上传人的字，已经撤回。现在的规则只有一条：**备注归上传人，评论归对方**。
-     */
-    val noteAuthorName: String
-        get() = if (amUploader) "" else editingOriginName.ifBlank { "ta" }
-
-    /** 评论是谁写的：空 = 还没有评论 */
-    val replyAuthorName: String
-        get() = originalReplyName
-
-    /** 上传人：照片必填；对方：改了评论才能存 */
+    /** 备注和照片归上传人，评论归对方。 */
+    val amUploader: Boolean get() = editor.amUploader
+    val replyEditable: Boolean get() = editor.ready && !amUploader
+    val noteAuthorName: String get() = editor.noteAuthorName
+    val replyAuthorName: String get() = editor.replyAuthorName
     val canSave: Boolean
-        get() = if (amUploader) photoPath != null else reply != originalReply
-
-    /** 只有上传人能删除；对方只能写评论（UI 和 ViewModel 各一道门） */
-    val canDelete: Boolean
-        get() = amUploader
+        get() = editor.ready && !editor.saving &&
+            if (amUploader) photoPath != null else reply != editor.originalReply
+    val canDelete: Boolean get() = amUploader && !editor.saving
 
     fun load(id: String) {
-        if (editingId == id) return
-        viewModelScope.launch {
-            myDeviceId = SettingsStore.deviceId(getApplication())
-            dao.getById(id)?.let { record ->
-                editingId = id
-                editingCreatedAt = record.createdAt
-                editingOrigin = record.origin
-                editingOriginName = record.originName
-                originalPhoto = record.photoPath
+        editor.load(id, dao::getById) { record, initializeForm ->
+            if (initializeForm) {
                 photoPath = record.photoPath
                 date = parseRecordDate(record.date) ?: LocalDate.now()
                 note = record.note
                 reply = record.reply
-                originalReply = record.reply
-                originalReplyAt = record.replyUpdatedAt
-                originalReplyName = record.replyName
-                originalNote = record.note
             }
+            EditRecordBaseline(
+                record.id, record.origin, record.originName, record.photoPath,
+                record.reply, record.replyName
+            )
         }
     }
 
-    /**
-     * 保存。两个人共用同一个入口，但写的东西完全不同：
-     * - 上传人：写照片 / 日期 / 备注，**评论原样保留**（用库里的最新值，不用内存里可能过期的副本）
-     * - 对方：只调 `setReply` 写评论，一个字都不碰上传人的内容
-     *
-     * 这样两台手机各写各的字段，同步时按字段时间戳合并，谁也不会把对方那句顶掉。
-     */
+    /** 上传人保存内容，对方只更新评论。 */
     fun save(onDone: () -> Unit) {
-        viewModelScope.launch {
-            val latest = editingId?.let { dao.getById(it) }
-            val now = maxOf(System.currentTimeMillis(), (latest?.updatedAt ?: 0L) + 1)
-            val myDevice = SettingsStore.deviceId(getApplication())
-            val myName = SettingsStore.myName(getApplication())
+        if (!canSave) return
+        editor.save {
+            val app = getApplication<Application>()
+            val id = editor.id
+            val uploader = amUploader
+            val myDevice = SettingsStore.deviceId(app)
+            val myName = SettingsStore.myName(app)
+            val selectedPhoto = photoPath
+            val originalPhoto = editor.originalPhoto
+            val selectedDate = date.toString()
+            val newNote = note.trim()
+            val newReply = reply.trim()
+            val promotedPhoto = if (uploader) {
+                withContext(Dispatchers.IO) { PhotoStore.promoteDraft(app, selectedPhoto) }
+            } else null
+            val useLatestPhoto = selectedPhoto == originalPhoto && promotedPhoto == selectedPhoto
 
-            // 我不是上传人 → 只写评论，一个字都不碰上传人的照片和备注
-            if (!amUploader && latest != null) {
-                if (reply == latest.reply) {
-                    onDone()
-                    return@launch
+            var replacedPhoto: String? = null
+            // 和同步写库共用 Room 事务，保留提交时数据库里最新的评论及其作者、时间。
+            val changed = database.withTransaction {
+                val latest = id?.let { dao.getById(it) }
+                if (id != null && latest == null) return@withTransaction false
+                if (latest != null && uploader != isRecordUploader(latest.origin, myDevice)) {
+                    return@withTransaction false
                 }
-                dao.setReply(latest.id, reply.trim(), myName, now)
-                SyncManager.enqueueNow(getApplication())
-                onDone()
-                return@launch
-            }
+                val now = maxOf(System.currentTimeMillis(), (latest?.updatedAt ?: 0L) + 1)
+                if (latest != null && !uploader) {
+                    if (newReply == latest.reply) return@withTransaction false
+                    dao.setReply(latest.id, newReply, myName, now)
+                    return@withTransaction true
+                }
 
-            val path = withContext(Dispatchers.IO) {
-                PhotoStore.promoteDraft(getApplication(), photoPath)
-            } ?: return@launch
-            val owner = (latest?.origin ?: editingOrigin)
-                .takeIf { it.isNotBlank() && it != "local" } ?: myDevice
-            val baseNote = latest?.note ?: originalNote
-            val baseReply = latest?.reply ?: originalReply
-            val noteChanged = note.trim() != baseNote
-            val replyChanged = reply.trim() != baseReply
-            val record = OutfitRecord(
-                id = editingId ?: UUID.randomUUID().toString(),
-                date = date.toString(),
-                photoPath = path,
-                note = note.trim(),
-                // 备注的作者要跟着「谁写的」走，不能拿 origin（上传人）顶替
-                noteDevice = if (noteChanged) myDevice else (latest?.noteDevice ?: ""),
-                noteName = if (noteChanged) myName else (latest?.noteName ?: ""),
-                reply = reply.trim(),
-                replyName = if (replyChanged) myName else (latest?.replyName ?: originalReplyName),
-                // 没改过的字段保持原时间戳，否则等于用旧内容抢新版本
-                noteUpdatedAt = if (noteChanged) now else (latest?.noteUpdatedAt ?: 0L),
-                replyUpdatedAt = if (replyChanged) now else (latest?.replyUpdatedAt ?: originalReplyAt),
-                createdAt = if (editingCreatedAt > 0) editingCreatedAt else now,
-                updatedAt = now,
-                // 编辑别人的记录只改内容，不改归属（💗昵称保留）
-                origin = owner,
-                originName = if (owner == myDevice) myName else latest?.originName ?: editingOriginName,
-                dirty = true
-            )
-            if (editingId == null) {
-                dao.insert(record)
-            } else {
-                dao.update(record)
-                // 编辑时换了照片，删掉旧的照片文件
-                if (originalPhoto != null && originalPhoto != path) {
-                    PhotoStore.delete(getApplication(), originalPhoto)
+                val finalPhoto = (if (latest != null && useLatestPhoto) latest.photoPath else promotedPhoto)
+                    ?: return@withTransaction false
+                val noteChanged = newNote != latest?.note.orEmpty()
+                val record = OutfitRecord(
+                    id = id ?: UUID.randomUUID().toString(),
+                    date = selectedDate,
+                    photoPath = finalPhoto,
+                    note = newNote,
+                    noteDevice = if (noteChanged) myDevice else latest?.noteDevice.orEmpty(),
+                    noteName = if (noteChanged) myName else latest?.noteName.orEmpty(),
+                    noteUpdatedAt = if (noteChanged) now else latest?.noteUpdatedAt ?: 0L,
+                    reply = latest?.reply.orEmpty(),
+                    replyName = latest?.replyName.orEmpty(),
+                    replyUpdatedAt = latest?.replyUpdatedAt ?: 0L,
+                    createdAt = latest?.createdAt?.takeIf { it > 0 } ?: now,
+                    updatedAt = now,
+                    origin = myDevice,
+                    originName = myName,
+                    dirty = true
+                )
+                if (latest == null) {
+                    dao.insert(record)
+                } else {
+                    dao.update(record)
+                    if (latest.photoPath != finalPhoto) replacedPhoto = latest.photoPath
                 }
+                true
             }
-            SyncManager.enqueueNow(getApplication())
+            replacedPhoto?.let { name ->
+                withContext(Dispatchers.IO) { PhotoStore.delete(app, name) }
+            }
+            if (changed) SyncManager.enqueueNow(app)
             onDone()
         }
     }
@@ -270,7 +237,7 @@ class OutfitEditViewModel(app: Application, state: SavedStateHandle) : AndroidVi
             onDone()
             return
         }
-        val id = editingId
+        val id = editor.id
         if (id == null) {
             onDone()
             return
@@ -280,7 +247,7 @@ class OutfitEditViewModel(app: Application, state: SavedStateHandle) : AndroidVi
                 // 删除 + 墓碑同一事务，避免「记录没了、墓碑没写」-> 云端重新下载复活
                 database.deleteOutfitWithTombstone(record)
                 // 照片不参与事务；删失败不影响记录删除
-                runCatching { PhotoStore.delete(getApplication(), record.photoPath) }
+                withContext(Dispatchers.IO) { PhotoStore.delete(getApplication(), record.photoPath) }
             }
             SyncManager.enqueueNow(getApplication())
             onDone()
@@ -354,7 +321,7 @@ class OutfitUploadViewModel(app: Application, private val state: SavedStateHandl
         if (record.origin.isNotBlank() && record.origin != "local" && record.origin != myDevice) return
         viewModelScope.launch {
             database.deleteOutfitWithTombstone(record)
-            runCatching { PhotoStore.delete(getApplication(), record.photoPath) }
+            withContext(Dispatchers.IO) { PhotoStore.delete(getApplication(), record.photoPath) }
             SyncManager.enqueueNow(getApplication())
         }
     }

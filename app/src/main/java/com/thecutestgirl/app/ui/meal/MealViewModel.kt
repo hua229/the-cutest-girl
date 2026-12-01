@@ -7,12 +7,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
+import androidx.room.withTransaction
 import com.thecutestgirl.app.data.AppDatabase
 import com.thecutestgirl.app.data.MealRecord
 import com.thecutestgirl.app.data.PhotoStore
 import com.thecutestgirl.app.data.SettingsStore
-import com.thecutestgirl.app.data.Tombstone
 import com.thecutestgirl.app.sync.SyncManager
+import com.thecutestgirl.app.ui.EditRecordBaseline
+import com.thecutestgirl.app.ui.EditRecordState
+import com.thecutestgirl.app.ui.isRecordUploader
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -71,125 +74,98 @@ class MealEditViewModel(app: Application, state: SavedStateHandle) : AndroidView
     /** 对方写的评论：上传人只读 */
     var reply by savedString(state, "reply")
 
-    private var editingId: String? = null
-    private var editingCreatedAt: Long = 0
-    private var editingOrigin: String = ""
-    private var editingOriginName: String = ""
-    private var originalPhoto: String? = null
-    private var originalReply: String = ""
-    private var originalReplyAt: Long = 0L
-    private var originalReplyName: String = ""
-    private var originalNote: String = ""
-    private var myDeviceId: String = ""
+    private val editor = EditRecordState(app, state, viewModelScope)
 
-    /** 我是不是这条记录的上传人（新建时当然是我） */
-    val amUploader: Boolean
-        get() = editingId == null ||
-            editingOrigin.isBlank() ||
-            editingOrigin == "local" ||
-            editingOrigin == myDeviceId
-
-    /**
-     * 备注区永远是上传人写的：我不是上传人时贴对方昵称，我上传时不贴标签。
-     *
-     * v2.8.2 曾按 noteDevice「谁写的谁能改」，结果把「对方上传的照片 + 我写的备注」变成我也能改，
-     * 等于让评论者改上传人的字，已经撤回。现在的规则只有一条：**备注归上传人，评论归对方**。
-     */
-    val noteAuthorName: String
-        get() = if (amUploader) "" else editingOriginName.ifBlank { "ta" }
-
-    /** 评论是谁写的：空 = 还没有评论 */
-    val replyAuthorName: String
-        get() = originalReplyName
-
-    /** 上传人：照片和文字至少有一样；对方：改了评论才能存 */
+    /** 备注和照片归上传人，评论归对方。 */
+    val amUploader: Boolean get() = editor.amUploader
+    val replyEditable: Boolean get() = editor.ready && !amUploader
+    val noteAuthorName: String get() = editor.noteAuthorName
+    val replyAuthorName: String get() = editor.replyAuthorName
     val canSave: Boolean
-        get() = if (amUploader) photoPath != null || note.isNotBlank() else reply != originalReply
-
-    /** 只有上传人能删除；对方只能写评论 */
-    val canDelete: Boolean
-        get() = amUploader
+        get() = editor.ready && !editor.saving &&
+            if (amUploader) photoPath != null || note.isNotBlank() else reply != editor.originalReply
+    val canDelete: Boolean get() = amUploader && !editor.saving
 
     fun load(id: String) {
-        if (editingId == id) return
-        viewModelScope.launch {
-            myDeviceId = SettingsStore.deviceId(getApplication())
-            dao.getById(id)?.let { record ->
-                editingId = id
-                editingCreatedAt = record.createdAt
-                editingOrigin = record.origin
-                editingOriginName = record.originName
-                originalPhoto = record.photoPath
+        editor.load(id, dao::getById) { record, initializeForm ->
+            if (initializeForm) {
                 note = record.note
                 photoPath = record.photoPath
                 reply = record.reply
-                originalReply = record.reply
-                originalReplyAt = record.replyUpdatedAt
-                originalReplyName = record.replyName
-                originalNote = record.note
             }
+            EditRecordBaseline(
+                record.id, record.origin, record.originName, record.photoPath,
+                record.reply, record.replyName
+            )
         }
     }
 
-    /**
-     * 保存：上传人写照片 / 备注（评论原样保留），对方只写评论。
-     * 字段级分工见 [OutfitEditViewModel.save] 的说明。
-     */
+    /** 上传人保存内容，对方只更新评论。 */
     fun save(date: LocalDate, mealType: Int, onDone: () -> Unit) {
         if (!canSave) return
-        viewModelScope.launch {
-            val latest = editingId?.let { dao.getById(it) }
-            // 手机时钟可能比对方慢，但一次编辑的版本必须高于它所修改的记录。
-            val now = maxOf(System.currentTimeMillis(), (latest?.updatedAt ?: 0L) + 1)
-            val myDevice = SettingsStore.deviceId(getApplication())
-            val myName = SettingsStore.myName(getApplication())
+        editor.save {
+            val app = getApplication<Application>()
+            val id = editor.id
+            val uploader = amUploader
+            val myDevice = SettingsStore.deviceId(app)
+            val myName = SettingsStore.myName(app)
+            val selectedPhoto = photoPath
+            val originalPhoto = editor.originalPhoto
+            val selectedDate = date.toString()
+            val newNote = note.trim()
+            val newReply = reply.trim()
+            val promotedPhoto = if (uploader) {
+                withContext(Dispatchers.IO) { PhotoStore.promoteDraft(app, selectedPhoto) }
+            } else null
+            val useLatestPhoto = selectedPhoto == originalPhoto && promotedPhoto == selectedPhoto
 
-            if (!amUploader && latest != null) {
-                if (reply == latest.reply) {
-                    onDone()
-                    return@launch
+            var replacedPhoto: String? = null
+            // 和同步写库共用 Room 事务，保留提交时数据库里最新的评论及其作者、时间。
+            val changed = database.withTransaction {
+                val latest = id?.let { dao.getById(it) }
+                if (id != null && latest == null) return@withTransaction false
+                if (latest != null && uploader != isRecordUploader(latest.origin, myDevice)) {
+                    return@withTransaction false
                 }
-                dao.setReply(latest.id, reply.trim(), myName, now)
-                SyncManager.enqueueNow(getApplication())
-                onDone()
-                return@launch
-            }
+                val now = maxOf(System.currentTimeMillis(), (latest?.updatedAt ?: 0L) + 1)
+                if (latest != null && !uploader) {
+                    if (newReply == latest.reply) return@withTransaction false
+                    dao.setReply(latest.id, newReply, myName, now)
+                    return@withTransaction true
+                }
 
-            val owner = (latest?.origin ?: editingOrigin).takeIf { it.isNotBlank() && it != "local" } ?: myDevice
-            val baseNote = latest?.note ?: originalNote
-            val baseReply = latest?.reply ?: originalReply
-            val noteChanged = note.trim() != baseNote
-            val replyChanged = reply.trim() != baseReply
-            val finalPhoto = withContext(Dispatchers.IO) {
-                PhotoStore.promoteDraft(getApplication(), photoPath)
-            }
-            val record = MealRecord(
-                id = editingId ?: UUID.randomUUID().toString(),
-                date = date.toString(),
-                mealType = mealType,
-                photoPath = finalPhoto,
-                note = note.trim(),
-                noteDevice = if (noteChanged) myDevice else (latest?.noteDevice ?: ""),
-                noteName = if (noteChanged) myName else (latest?.noteName ?: ""),
-                reply = reply.trim(),
-                replyName = if (replyChanged) myName else (latest?.replyName ?: originalReplyName),
-                noteUpdatedAt = if (noteChanged) now else (latest?.noteUpdatedAt ?: 0L),
-                replyUpdatedAt = if (replyChanged) now else (latest?.replyUpdatedAt ?: originalReplyAt),
-                createdAt = if (editingCreatedAt > 0) editingCreatedAt else now,
-                updatedAt = now,
-                origin = owner,
-                originName = if (owner == myDevice) myName else latest?.originName ?: editingOriginName,
-                dirty = true
-            )
-            if (editingId == null) {
-                dao.insert(record)
-            } else {
-                dao.update(record)
-                if (originalPhoto != null && originalPhoto != photoPath) {
-                    PhotoStore.delete(getApplication(), originalPhoto)
+                val finalPhoto = if (latest != null && useLatestPhoto) latest.photoPath else promotedPhoto
+                val noteChanged = newNote != latest?.note.orEmpty()
+                val record = MealRecord(
+                    id = id ?: UUID.randomUUID().toString(),
+                    date = selectedDate,
+                    mealType = mealType,
+                    photoPath = finalPhoto,
+                    note = newNote,
+                    noteDevice = if (noteChanged) myDevice else latest?.noteDevice.orEmpty(),
+                    noteName = if (noteChanged) myName else latest?.noteName.orEmpty(),
+                    noteUpdatedAt = if (noteChanged) now else latest?.noteUpdatedAt ?: 0L,
+                    reply = latest?.reply.orEmpty(),
+                    replyName = latest?.replyName.orEmpty(),
+                    replyUpdatedAt = latest?.replyUpdatedAt ?: 0L,
+                    createdAt = latest?.createdAt?.takeIf { it > 0 } ?: now,
+                    updatedAt = now,
+                    origin = myDevice,
+                    originName = myName,
+                    dirty = true
+                )
+                if (latest == null) {
+                    dao.insert(record)
+                } else {
+                    dao.update(record)
+                    if (latest.photoPath != finalPhoto) replacedPhoto = latest.photoPath
                 }
+                true
             }
-            SyncManager.enqueueNow(getApplication())
+            replacedPhoto?.let { name ->
+                withContext(Dispatchers.IO) { PhotoStore.delete(app, name) }
+            }
+            if (changed) SyncManager.enqueueNow(app)
             onDone()
         }
     }
@@ -200,7 +176,7 @@ class MealEditViewModel(app: Application, state: SavedStateHandle) : AndroidView
             onDone()
             return
         }
-        val id = editingId
+        val id = editor.id
         if (id == null) {
             onDone()
             return
@@ -208,7 +184,7 @@ class MealEditViewModel(app: Application, state: SavedStateHandle) : AndroidView
         viewModelScope.launch {
             dao.getById(id)?.let { record ->
                 database.deleteMealWithTombstone(record)
-                runCatching { PhotoStore.delete(getApplication(), record.photoPath) }
+                withContext(Dispatchers.IO) { PhotoStore.delete(getApplication(), record.photoPath) }
             }
             SyncManager.enqueueNow(getApplication())
             onDone()

@@ -62,6 +62,12 @@ class SyncRegressionRunner : Instrumentation() {
             "a record the server rejects does not stall the other uploads" to { rejectedUploadIsIsolated() },
             "immediate sync bypasses a previous failed request's retry delay" to { retryDoesNotBlockFreshRequest() },
             "uploader note and partner reply both survive one sync round" to { noteAndReplyCoexist() },
+            "uploader edits preserve freshly synced replies across all record types" to {
+                uploaderEditsPreserveSyncedReplies(targetContext, dav)
+            },
+            "editors restore unsaved drafts and ownership across all record types" to {
+                editorsRestoreSavedDrafts(targetContext)
+            },
             "partner reply alone does not touch the uploader's note" to { replyDoesNotClobberNote() },
             "reply written during an upload is not lost" to { replySurvivesConcurrentUpload() },
             "partner cannot edit the uploader's note from the editor" to { uploaderNoteIsReadOnly() },
@@ -69,6 +75,9 @@ class SyncRegressionRunner : Instrumentation() {
             "an unconfirmed file signature is still downloaded" to { unconfirmedSignatureIsDownloaded() },
             "incremental sync stops re-downloading untouched records" to { incrementalSkipsUntouched() },
             "switching the WebDAV endpoint resets the ledger and prepares folders" to { endpointSwitchResetsLedger() },
+            "endpoint verification waits for an active sync before resetting its ledger" to {
+                endpointSwitchDuringSync(targetContext, dav)
+            },
             "re-saving the same endpoint keeps the incremental ledger" to { sameEndpointKeepsLedger() },
             "bad remote records are rejected by field validation" to { validationRejectsBadRecords() },
             "dav config normalization ignores cosmetic whitespace" to { davConfigNormalization() },

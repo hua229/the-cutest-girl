@@ -10,6 +10,8 @@ import androidx.core.content.FileProvider
 import com.thecutestgirl.app.sync.runCatchingCancellable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
@@ -37,6 +39,7 @@ object PhotoStore {
 
     /** 缓存 application context 对应的照片目录（避免每次 file() 都 mkdirs） */
     private val cachedDir = AtomicReference<File?>(null)
+    private val cameraCompression = Mutex()
 
     fun dir(context: Context): File =
         cachedDir.get() ?: synchronized(this) {
@@ -117,11 +120,22 @@ object PhotoStore {
         }
     }
 
-    /** 相机临时文件 → 草稿名，进程被杀也只会留下可清理的 draft_ 文件 */
-    fun makeDraft(context: Context, file: File): String {
-        if (file.name.startsWith(DRAFT_PREFIX)) return file.name
-        val target = File(dir(context), DRAFT_PREFIX + file.name)
-        return if (file.renameTo(target)) target.name else file.name
+    /** 独立的成品草稿名让重建后的页面可以继续交付同一张照片。 */
+    suspend fun finishCameraDraft(context: Context, name: String): String? = withContext(Dispatchers.IO) {
+        cameraCompression.withLock {
+            val captured = file(context, name)
+            val ready = file(context, DRAFT_PREFIX + name.removePrefix("${DRAFT_PREFIX}cam_"))
+            if (ready.length() == 0L) {
+                if (!captured.isFile || captured.length() == 0L) {
+                    captured.delete()
+                    return@withLock null
+                }
+                compress(captured, ready)
+                if (ready.length() == 0L && !captured.renameTo(ready)) return@withLock name
+            }
+            captured.delete()
+            ready.name
+        }
     }
 
     /** 保存成功：草稿晋级为正式 img_ 文件，返回最终文件名 */
@@ -189,7 +203,9 @@ object PhotoStore {
      * 原地压缩：按 EXIF 方向转正 → 缩到长边 1920 以内 → JPEG 85。
      * 如果压缩后反而更大（本来就是小图），保留原文件不动。
      */
-    fun compressInPlace(file: File) {
+    fun compressInPlace(file: File) = compress(file, file)
+
+    private fun compress(file: File, target: File) {
         runCatchingCancellable {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(file.absolutePath, bounds)
@@ -220,7 +236,7 @@ object PhotoStore {
                 bitmap = scaled
             }
 
-            val tmp = File(file.parentFile, file.name + ".tmp")
+            val tmp = File(target.parentFile, target.name + ".tmp")
             FileOutputStream(tmp).use { out ->
                 bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
             }
@@ -229,8 +245,8 @@ object PhotoStore {
             if (tmp.length() in 1 until file.length()) {
                 // 不先删原图：rename 失败（跨文件系统/权限）时兜底复制，
                 // 极端情况下宁可留一张大图，也不能把用户的照片弄丢
-                if (!tmp.renameTo(file)) {
-                    runCatching { tmp.copyTo(file, overwrite = true) }
+                if (!tmp.renameTo(target)) {
+                    if (target == file) runCatching { tmp.copyTo(file, overwrite = true) }
                     tmp.delete()
                 }
             } else {

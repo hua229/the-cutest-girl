@@ -299,15 +299,16 @@ private suspend fun PointerInputScope.detectLongPressDrag(
         var lastX = down.position.x
         var lastT = down.uptimeMillis
         while (true) {
-            val event = awaitPointerEvent(PointerEventPass.Main)
+            // 先于子项的 selectable 消费拖动和抬手事件。
+            val event = awaitPointerEvent(PointerEventPass.Initial)
             val change = event.changes.firstOrNull { it.id == down.id } ?: break
+            change.consume()
             if (!change.pressed) break
             val now = change.uptimeMillis
             val dt = (now - lastT).coerceAtLeast(1L)
             val velocityX = (change.position.x - lastX) / dt * 1000f
             lastX = change.position.x
             lastT = now
-            change.consume()
             onDrag(change.position.x, velocityX)
         }
         onRelease()
