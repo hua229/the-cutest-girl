@@ -58,6 +58,7 @@ import com.thecutestgirl.app.data.PhotoStore
 import com.thecutestgirl.app.data.SettingsStore
 import com.thecutestgirl.app.ui.components.AppDatePickerDialog
 import com.thecutestgirl.app.ui.components.AppTopBar
+import com.thecutestgirl.app.ui.components.MatchDialogSystemBars
 import com.thecutestgirl.app.ui.components.ConfirmDeleteDialog
 import com.thecutestgirl.app.ui.components.PhotoNoteCard
 import com.thecutestgirl.app.ui.components.PhotoSyncPlaceholder
@@ -99,7 +100,10 @@ fun OutfitUploadScreen(
     if (showDiscard) {
         AlertDialog(
             onDismissRequest = { showDiscard = false },
-            title = { Text("放弃修改？") },
+            title = {
+                MatchDialogSystemBars()
+                Text("放弃修改？")
+            },
             text = { Text("未保存的照片和备注将被丢弃。") },
             confirmButton = {
                 TextButton(onClick = {

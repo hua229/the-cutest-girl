@@ -510,21 +510,18 @@ private fun MomentCard(
                     bottom = 16.dp
                 )
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        record.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    if (record.origin.isNotBlank() &&
-                        record.origin != com.thecutestgirl.app.data.SettingsStore.deviceId(context)
-                    ) {
-                        Spacer(Modifier.width(8.dp))
-                        PartnerMark(name = record.originName)
-                    }
+                Text(
+                    record.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (record.origin.isNotBlank() &&
+                    record.origin != com.thecutestgirl.app.data.SettingsStore.deviceId(context)
+                ) {
+                    Spacer(Modifier.height(4.dp))
+                    PartnerMark(name = record.originName)
                 }
                 if (record.description.isNotBlank()) {
                     Spacer(Modifier.height(4.dp))

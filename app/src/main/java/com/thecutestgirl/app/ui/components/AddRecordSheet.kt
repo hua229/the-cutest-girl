@@ -51,6 +51,7 @@ import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -78,16 +79,7 @@ import com.thecutestgirl.app.data.PhotoStore
 import com.thecutestgirl.app.ui.theme.TheCutestGirlTheme
 import kotlinx.coroutines.launch
 
-/**
- * 统一的新增记录抽屉（v4.0）。
- *
- * 规范：
- * - 半屏（约 0.55 屏高），顶部圆角 24，玻璃面板
- * - 40% 黑色遮罩，点击遮罩 / 下滑关闭
- * - 进出一个 spring（约 300ms），遮罩同步淡入淡出（Material3 Sheet 默认行为）
- * - 内容 8dp 网格；主操作 PrimaryButton 全宽 48dp
- * - 只负责表单 UI 与回调，写入仍走原 ViewModel / Room
- */
+/** 共享的新增记录抽屉，所有关闭入口都保护未保存内容。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddRecordSheet(
@@ -120,18 +112,18 @@ fun AddRecordSheet(
         // scroll position and pending photo results remain intact.
         scope.launch { sheetState.show() }
     }
-    ModalBottomSheet(
-        onDismissRequest = {
-            when {
-                saving -> scope.launch { sheetState.show() }
-                hasUnsavedChanges -> {
-                    showDiscardConfirm = true
-                    // The parent keeps this sheet until explicit discard.
-                    scope.launch { sheetState.show() }
-                }
-                else -> onDismiss()
+    val requestDismiss: () -> Unit = {
+        when {
+            currentSaving -> scope.launch { sheetState.show() }
+            currentUnsaved -> {
+                showDiscardConfirm = true
+                scope.launch { sheetState.show() }
             }
-        },
+            else -> onDismiss()
+        }
+    }
+    ModalBottomSheet(
+        onDismissRequest = requestDismiss,
         sheetState = sheetState,
         scrimColor = appPalette.scrim,
         containerColor = MaterialTheme.colorScheme.surface,
@@ -144,6 +136,13 @@ fun AddRecordSheet(
             primaryEnabled = primaryEnabled && !saving,
             onPrimary = onPrimary,
             primaryLabel = if (saving) "正在保存…" else primaryLabel,
+            closeEnabled = !saving,
+            onClose = {
+                scope.launch {
+                    sheetState.hide()
+                    if (!sheetState.isVisible) requestDismiss()
+                }
+            },
             content = content
         )
     }
@@ -214,11 +213,14 @@ fun AddRecordSheetContent(
     primaryEnabled: Boolean,
     onPrimary: () -> Unit,
     primaryLabel: String = "保存",
+    closeEnabled: Boolean = true,
+    onClose: () -> Unit,
     content: @Composable ColumnScope.() -> Unit
 ) {
     // 在 IME 已占用的可用区域内计算高度，不用最小高度反向撑出屏幕。
     BoxWithConstraints(modifier = Modifier.fillMaxWidth().imePadding()) {
-        val sheetHeight = (maxHeight * 0.86f).coerceAtMost(720.dp)
+        val compactHeight = maxHeight < 280.dp
+        val sheetHeight = if (compactHeight) maxHeight else (maxHeight * 0.86f).coerceAtMost(720.dp)
         Column(
             modifier = Modifier.fillMaxWidth().height(sheetHeight)
                 .background(MaterialTheme.colorScheme.surface)
@@ -229,18 +231,27 @@ fun AddRecordSheetContent(
                     .width(36.dp).height(4.dp).clip(RoundedCornerShape(2.dp))
                     .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.32f))
             )
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(if (compactHeight) 4.dp else 8.dp))
             // 标题也参与滚动，为小屏、横屏与大字体保留表单和固定保存区。
             Column(
                 modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                Text(title, style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = onClose, enabled = closeEnabled, modifier = Modifier.size(48.dp)) {
+                        ArtworkIcon(Icons.Outlined.Close, contentDescription = "关闭", modifier = Modifier.size(24.dp))
+                    }
+                }
                 content()
                 Spacer(Modifier.height(4.dp))
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(if (compactHeight) 4.dp else 12.dp))
             PrimaryButton(text = primaryLabel, onClick = onPrimary, enabled = primaryEnabled)
             Spacer(Modifier.height(8.dp))
         }
@@ -462,6 +473,7 @@ private fun AddRecordSheetContentPreview() {
             title = "记录午餐",
             primaryEnabled = true,
             onPrimary = {},
+            onClose = {},
             content = {
                 SheetPhotoPicker(
                     photos = emptyList(),
@@ -489,6 +501,7 @@ private fun AddRecordSheetFilledPreview() {
             title = "记一条点滴",
             primaryEnabled = false,
             onPrimary = {},
+            onClose = {},
             primaryLabel = "保存",
             content = {
                 SheetSegmented(

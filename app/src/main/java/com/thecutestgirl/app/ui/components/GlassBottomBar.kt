@@ -3,22 +3,28 @@
 import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.setValue
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.platform.LocalDensity
@@ -59,6 +65,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 
 /** 玻璃栏每个 tab 的数据 */
 data class GlassTab(
@@ -144,6 +151,7 @@ fun GlassBottomBar(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
             .navigationBarsPadding()
             .padding(horizontal = 20.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
@@ -230,11 +238,13 @@ fun GlassBottomBar(
                     }
             )
             // 图标层与热区：与玻璃并列，这样热区能高于玻璃 8dp，且不挡滑块绘制
-            Row(modifier = Modifier.fillMaxSize()) {
-                tabs.forEachIndexed { index, tab ->
+            Row(modifier = Modifier.fillMaxSize().selectableGroup()) {
+                tabs.forEach { tab ->
                     val selected = tab.route == currentRoute
                     val target = if (selected) 1f else 0.95f
+                    val labelColor = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant
                     val interactionSource = remember { MutableInteractionSource() }
+                    val focused by interactionSource.collectIsFocusedAsState()
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -248,15 +258,23 @@ fun GlassBottomBar(
                             ),
                         contentAlignment = Alignment.Center
                     ) {
+                        if (focused) {
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .padding(horizontal = 8.dp, vertical = 10.dp)
+                                    .border(2.dp, scheme.onSurface, CircleShape)
+                            )
+                        }
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             ArtworkIcon(
                                 imageVector = tab.icon,
                                 contentDescription = null,
-                                tint = if (selected) scheme.primary else scheme.onSurfaceVariant,
+                                tint = labelColor,
                                 modifier = Modifier.size(28.dp).scale(target)
                             )
                             Text(tab.label, style = MaterialTheme.typography.labelSmall,
-                                color = if (selected) scheme.primary else scheme.onSurfaceVariant,
+                                color = labelColor,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }

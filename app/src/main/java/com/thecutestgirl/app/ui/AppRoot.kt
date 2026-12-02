@@ -1,10 +1,16 @@
 ﻿package com.thecutestgirl.app.ui
 
+import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Checkroom
 import androidx.compose.material.icons.filled.Favorite
@@ -27,6 +33,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.thecutestgirl.app.sync.SyncForegroundPoller
 import java.time.LocalDate
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -61,6 +68,13 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+
+private const val HomeTabFadeDurationMillis = 160
+
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.isHomeTabTransition(
+    homeRoutes: Set<String>
+): Boolean = initialState.destination.route in homeRoutes &&
+    targetState.destination.route in homeRoutes
 
 /**
  * 点通知进来要落到哪一页。
@@ -98,14 +112,17 @@ fun AppRoot(
     // 通知带过来的落点：只交给对应 route 的页面，消费后立刻清空，避免串到别的 tab
     var pendingTarget by remember { mutableStateOf<NotificationTarget?>(null) }
     val clearPendingTarget = { pendingTarget = null }
-    val tabs = listOf(
-        GlassTab("outfit", "穿搭", Icons.Outlined.Checkroom, Icons.Filled.Checkroom),
-        GlassTab("meal", "饮食", Icons.Outlined.Restaurant, Icons.Filled.Restaurant),
-        GlassTab("event", "点滴", Icons.Outlined.FavoriteBorder, Icons.Filled.Favorite)
-    )
+    val tabs = remember {
+        listOf(
+            GlassTab("outfit", "穿搭", Icons.Outlined.Checkroom, Icons.Filled.Checkroom),
+            GlassTab("meal", "饮食", Icons.Outlined.Restaurant, Icons.Filled.Restaurant),
+            GlassTab("event", "点滴", Icons.Outlined.FavoriteBorder, Icons.Filled.Favorite)
+        )
+    }
+    val homeRoutes = remember(tabs) { tabs.map(GlassTab::route).toSet() }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
-    val showBottomBar = tabs.any { it.route == currentRoute }
+    val showBottomBar = currentRoute in homeRoutes
     val onSelect: (String) -> Unit = { route ->
         navController.navigate(route) {
             popUpTo(navController.graph.findStartDestination().id) {
@@ -121,7 +138,7 @@ fun AppRoot(
     val context = LocalContext.current
     LaunchedEffect(notificationTarget) {
         val target = notificationTarget ?: return@LaunchedEffect
-        val route = target.route.takeIf { candidate -> tabs.any { it.route == candidate } } ?: "outfit"
+        val route = target.route.takeIf { it in homeRoutes } ?: "outfit"
         pendingTarget = target.copy(route = route)
         onSelect(route)
         onNotificationTargetConsumed()
@@ -157,35 +174,50 @@ fun AppRoot(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                     .padding(top = padding.calculateTopPadding())
                     .haze(hazeState)
             ) {
-                // v2.5.3：页面切换加一层「轻微位移 + 淡入」的转场（SharedAxis 的简化版）。
-                // 位移只有 1/8 屏宽，够表达「进入了一层」，又不会让页面像滑块；
-                // 返回时反过来：新页面从 0.98 放大归位，旧页面右移淡出。
+                // 主栏之间用淡入淡出，进入和返回二级页时用位移表达层级。
                 NavHost(
                     navController = navController,
                     startDestination = "outfit",
                     modifier = Modifier.fillMaxSize(),
                     enterTransition = {
-                        slideInHorizontally(
-                            animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
-                            initialOffsetX = { it / 8 }
-                        ) + fadeIn(tween(durationMillis = 220))
+                        if (isHomeTabTransition(homeRoutes)) {
+                            fadeIn(tween(HomeTabFadeDurationMillis))
+                        } else {
+                            slideInHorizontally(
+                                animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
+                                initialOffsetX = { it / 8 }
+                            ) + fadeIn(tween(durationMillis = 220))
+                        }
                     },
                     exitTransition = {
-                        fadeOut(tween(durationMillis = 140)) +
-                            scaleOut(targetScale = 0.98f, animationSpec = tween(durationMillis = 200))
+                        if (isHomeTabTransition(homeRoutes)) {
+                            fadeOut(tween(HomeTabFadeDurationMillis))
+                        } else {
+                            fadeOut(tween(durationMillis = 140)) +
+                                scaleOut(targetScale = 0.98f, animationSpec = tween(durationMillis = 200))
+                        }
                     },
                     popEnterTransition = {
-                        fadeIn(tween(durationMillis = 200)) +
-                            scaleIn(initialScale = 0.98f, animationSpec = tween(durationMillis = 240))
+                        if (isHomeTabTransition(homeRoutes)) {
+                            fadeIn(tween(HomeTabFadeDurationMillis))
+                        } else {
+                            fadeIn(tween(durationMillis = 200)) +
+                                scaleIn(initialScale = 0.98f, animationSpec = tween(durationMillis = 240))
+                        }
                     },
                     popExitTransition = {
-                        slideOutHorizontally(
-                            animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
-                            targetOffsetX = { it / 8 }
-                        ) + fadeOut(tween(durationMillis = 180))
+                        if (isHomeTabTransition(homeRoutes)) {
+                            fadeOut(tween(HomeTabFadeDurationMillis))
+                        } else {
+                            slideOutHorizontally(
+                                animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                                targetOffsetX = { it / 8 }
+                            ) + fadeOut(tween(durationMillis = 180))
+                        }
                     }
                 ) {
                     // ---------- 穿搭（按天聚合） ----------

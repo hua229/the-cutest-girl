@@ -1,11 +1,10 @@
 package com.thecutestgirl.app.ui.settings
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,7 +28,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -73,33 +71,43 @@ fun SettingsHomeScreen(onBack: () -> Unit, onOpenModule: (SettingsModule) -> Uni
     }
 
     SettingsPage(title = "设置", icon = Icons.Outlined.Settings, onBack = onBack) {
-        SettingsCard {
-            SettingsHomeRow(SettingsModule.Profile, myName) { onOpenModule(SettingsModule.Profile) }
-            SettingsDivider()
-            SettingsHomeRow(SettingsModule.Appearance, mode.label) { onOpenModule(SettingsModule.Appearance) }
-        }
-        SettingsCard {
-            SettingsHomeRow(SettingsModule.Sync, syncLabel) { onOpenModule(SettingsModule.Sync) }
-            SettingsDivider()
-            SettingsHomeRow(SettingsModule.Backup) { onOpenModule(SettingsModule.Backup) }
-            SettingsDivider()
-            SettingsHomeRow(SettingsModule.Battery, if (backgroundAllowed) "已允许" else null) { onOpenModule(SettingsModule.Battery) }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val stackValue = maxWidth < 320.dp || LocalDensity.current.fontScale > 1.3f
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                SettingsCard {
+                    SettingsHomeRow(SettingsModule.Profile, myName, stackValue) { onOpenModule(SettingsModule.Profile) }
+                    SettingsDivider(startInset = 60.dp)
+                    SettingsHomeRow(SettingsModule.Appearance, mode.label, stackValue) { onOpenModule(SettingsModule.Appearance) }
+                }
+                SettingsCard {
+                    SettingsHomeRow(SettingsModule.Sync, syncLabel, stackValue) { onOpenModule(SettingsModule.Sync) }
+                    SettingsDivider(startInset = 60.dp)
+                    SettingsHomeRow(SettingsModule.Backup, stackValue = stackValue) { onOpenModule(SettingsModule.Backup) }
+                    SettingsDivider(startInset = 60.dp)
+                    SettingsHomeRow(SettingsModule.Battery, if (backgroundAllowed) "已允许" else null, stackValue) {
+                        onOpenModule(SettingsModule.Battery)
+                    }
+                }
+            }
         }
     }
 }
 
-/** 值在大字体下移到下一行，完整保留模块名称。 */
+/** 窄屏或大字体下，辅助值移到模块名称下一行。 */
 @Composable
-private fun SettingsHomeRow(module: SettingsModule, value: String? = null, onClick: () -> Unit) {
+private fun SettingsHomeRow(
+    module: SettingsModule,
+    value: String? = null,
+    stackValue: Boolean,
+    onClick: () -> Unit
+) {
     val scheme = MaterialTheme.colorScheme
-    val largeFont = LocalDensity.current.fontScale > 1.3f
     val interactions = remember { MutableInteractionSource() }
-    val pressed by interactions.collectIsPressedAsState()
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 64.dp)
-            .background(if (pressed) scheme.onSurface.copy(alpha = 0.04f) else Color.Transparent)
+            .settingsRowFeedback(interactions)
             .clickable(interactionSource = interactions, indication = null, role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -108,7 +116,7 @@ private fun SettingsHomeRow(module: SettingsModule, value: String? = null, onCli
             ArtworkIcon(module.icon, contentDescription = null, modifier = Modifier.size(32.dp), tint = scheme.onSurfaceVariant)
         }
         Spacer(Modifier.width(12.dp))
-        if (largeFont) {
+        if (stackValue) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(module.title, style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface)
                 if (!value.isNullOrBlank()) {

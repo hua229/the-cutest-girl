@@ -4,10 +4,16 @@ import android.app.Application
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FileOpen
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -15,11 +21,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.thecutestgirl.app.data.BackupExporter
 import com.thecutestgirl.app.data.BackupImporter
+import com.thecutestgirl.app.ui.components.MatchDialogSystemBars
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
@@ -129,13 +142,33 @@ fun BackupSettingsScreen(onBack: () -> Unit) {
                 onClick = { importLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed")) }
             )
         }
-        (vm.progress ?: vm.message)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        val progress = vm.progress
+        (progress ?: vm.message)?.let { status ->
+            SettingsCard {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (progress != null) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    }
+                    Text(status, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
     }
 
     vm.preview?.let { backup ->
         AlertDialog(
             onDismissRequest = vm::discardPreview,
-            title = { Text("恢复这份备份？") },
+            title = {
+                MatchDialogSystemBars()
+                Text("恢复这份备份？")
+            },
             text = {
                 Text(buildString {
                     append("穿搭 ${backup.outfits} 条 · 饮食 ${backup.meals} 条 · 点滴 ${backup.events} 条\n")

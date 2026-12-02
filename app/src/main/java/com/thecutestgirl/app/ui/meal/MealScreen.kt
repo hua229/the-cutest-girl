@@ -24,8 +24,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.DarkMode
@@ -34,6 +36,7 @@ import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.outlined.WbTwilight
 import com.thecutestgirl.app.ui.components.ArtworkIcon
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -85,6 +88,7 @@ import com.thecutestgirl.app.ui.components.PhotoViewerDialog
 import com.thecutestgirl.app.ui.components.toCnShort
 import com.thecutestgirl.app.ui.components.toWeekday
 import com.thecutestgirl.app.ui.isRecordUploader
+import com.thecutestgirl.app.ui.theme.appPalette
 import java.time.LocalDate
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.layout.onSizeChanged
@@ -264,10 +268,9 @@ fun MealScreen(
             val isToday = date == today
             DateNavRow(
                 label = "${date.toCnShort()} ${date.toWeekday()}",
-                // 今天时是静态胶囊徽标；不是今天时变成可点的「回到今天」胶囊按钮。
-                subLabel = if (isToday) null else "回到今天",
-                subLabelClickable = !isToday,
-                onSubLabelClick = { vm.setDate(LocalDate.now()) },
+                pickerActionLabel = "选择日期",
+                subLabel = if (isToday) "今天" else "回到今天",
+                onSubLabelClick = if (isToday) null else ({ vm.setDate(LocalDate.now()) }),
                 onLabelClick = { showDatePicker = true },
                 onPrev = vm::previousDay,
                 onNext = vm::nextDay,
@@ -278,37 +281,53 @@ fun MealScreen(
     }
 
     if (showMealTypePicker) {
+        val scheme = MaterialTheme.colorScheme
+        val palette = appPalette
         ModalBottomSheet(
             onDismissRequest = { showMealTypePicker = false },
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = scheme.surface,
+            scrimColor = palette.scrim,
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
         ) {
             MatchDialogSystemBars()
             Column(
-                modifier = Modifier.fillMaxWidth().navigationBarsPadding()
+                modifier = Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp).padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text("记录饮食", style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.padding(bottom = 8.dp))
-                MEAL_NAMES.forEachIndexed { type, name ->
-                    val mine = meals.firstOrNull {
-                        it.mealType == type && isRecordUploader(it.origin, myDeviceId)
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth().solidCard(cornerRadius = 16.dp)
-                            .clickable(role = Role.Button) {
-                                showMealTypePicker = false
-                                if (mine != null) onOpenMeal(date, type, mine.id)
-                                else openAddSheet(type)
+                Column(
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                        .background(scheme.surfaceVariant)
+                ) {
+                    MEAL_NAMES.forEachIndexed { type, name ->
+                        val mine = meals.firstOrNull {
+                            it.mealType == type && isRecordUploader(it.origin, myDeviceId)
+                        }
+                        if (type > 0) {
+                            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = palette.hairline)
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth()
+                                .clickable(role = Role.Button) {
+                                    showMealTypePicker = false
+                                    if (mine != null) onOpenMeal(date, type, mine.id)
+                                    else openAddSheet(type)
+                                }
+                                .heightIn(min = 60.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            MealDuotoneIcon(type)
+                            Spacer(Modifier.width(12.dp))
+                            Text(name, style = MaterialTheme.typography.bodyLarge,
+                                modifier = Modifier.weight(1f))
+                            if (mine != null) {
+                                Spacer(Modifier.width(8.dp))
+                                Text("编辑", style = MaterialTheme.typography.labelMedium,
+                                    color = scheme.onSurfaceVariant)
                             }
-                            .heightIn(min = 60.dp).padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        MealDuotoneIcon(type)
-                        Spacer(Modifier.width(16.dp))
-                        Text(name, style = MaterialTheme.typography.bodyLarge,
-                            modifier = Modifier.weight(1f))
+                        }
                     }
                 }
             }

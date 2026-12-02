@@ -222,6 +222,7 @@ fun PrimaryButton(
     containerColor: Color = MaterialTheme.colorScheme.primary,
     contentColor: Color = MaterialTheme.colorScheme.onPrimary
 ) {
+    val scheme = MaterialTheme.colorScheme
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
@@ -238,7 +239,7 @@ fun PrimaryButton(
                 scaleY = pressScale
             }
             .clip(RoundedCornerShape(14.dp))
-            .background(if (enabled) containerColor else containerColor.copy(alpha = 0.32f))
+            .background(if (enabled) containerColor else scheme.surfaceVariant)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -251,7 +252,7 @@ fun PrimaryButton(
         Text(
             text = text,
             style = MaterialTheme.typography.labelLarge,
-            color = if (enabled) contentColor else contentColor.copy(alpha = 0.6f)
+            color = if (enabled) contentColor else scheme.onSurfaceVariant
         )
     }
 }

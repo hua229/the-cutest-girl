@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.thecutestgirl.app.ui.components.AppDatePickerDialog
 import com.thecutestgirl.app.ui.components.AppTopBar
+import com.thecutestgirl.app.ui.components.MatchDialogSystemBars
 import com.thecutestgirl.app.ui.components.ConfirmDeleteDialog
 import com.thecutestgirl.app.ui.components.DestructiveAction
 import com.thecutestgirl.app.ui.components.PhotoNoteCard
@@ -68,7 +69,10 @@ fun OutfitEditScreen(id: String?, onDone: () -> Unit) {
     if (showDiscard) {
         AlertDialog(
             onDismissRequest = { showDiscard = false },
-            title = { Text("放弃修改？") },
+            title = {
+                MatchDialogSystemBars()
+                Text("放弃修改？")
+            },
             text = { Text("未保存的内容将被丢弃。") },
             confirmButton = {
                 TextButton(onClick = {

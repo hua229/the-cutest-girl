@@ -1,5 +1,6 @@
 package com.thecutestgirl.app.ui.settings
 
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.runtime.Composable
@@ -10,6 +11,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.ImeAction
 import com.thecutestgirl.app.data.SettingsStore
 import com.thecutestgirl.app.sync.SyncManager
 import kotlinx.coroutines.delay
@@ -23,6 +27,8 @@ import kotlinx.coroutines.delay
 @Composable
 fun ProfileSettingsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     var myName by remember { mutableStateOf(SettingsStore.myName(context)) }
 
     LaunchedEffect(myName) {
@@ -51,7 +57,12 @@ fun ProfileSettingsScreen(onBack: () -> Unit) {
                 onValueChange = {
                     myName = it
                     SettingsStore.saveMyName(context, it)
-                }
+                },
+                imeAction = ImeAction.Done,
+                keyboardActions = KeyboardActions(onDone = {
+                    focusManager.clearFocus()
+                    keyboard?.hide()
+                })
             )
         }
     }

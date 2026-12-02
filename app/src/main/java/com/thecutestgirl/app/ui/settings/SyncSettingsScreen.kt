@@ -39,6 +39,7 @@ import com.thecutestgirl.app.sync.SyncEngine
 import com.thecutestgirl.app.sync.SyncManager
 import com.thecutestgirl.app.sync.SyncPhase
 import com.thecutestgirl.app.sync.SyncStatusStore
+import com.thecutestgirl.app.ui.components.MatchDialogSystemBars
 import com.thecutestgirl.app.ui.components.PrimaryButton
 import com.thecutestgirl.app.ui.components.SyncStatusBar
 import com.thecutestgirl.app.ui.components.SyncStatusKind
@@ -182,7 +183,10 @@ fun SyncSettingsScreen(onBack: () -> Unit) {
         if (showEndpointConfirm) {
             AlertDialog(
                 onDismissRequest = { showEndpointConfirm = false },
-                title = { Text("换服务器？") },
+                title = {
+                    MatchDialogSystemBars()
+                    Text("换服务器？")
+                },
                 text = {
                     Text("换服务器会让本机重新全量拉取一次，但不会删除本地数据。继续？")
                 },
@@ -229,7 +233,10 @@ fun SyncSettingsScreen(onBack: () -> Unit) {
         }
         SyncStatusBar(
             kind = statusKind,
-            subText = if (busy) "" else relativeSyncTime(syncStatus.at),
+            subText = when (statusKind) {
+                SyncStatusKind.Idle, SyncStatusKind.Syncing -> null
+                else -> relativeSyncTime(syncStatus.at)
+            },
             reason = syncDetail,
             onRetry = retrySync
         )
@@ -239,7 +246,10 @@ fun SyncSettingsScreen(onBack: () -> Unit) {
     if (showSyncHelp) {
         AlertDialog(
             onDismissRequest = { showSyncHelp = false },
-            title = { Text("同步帮助") },
+            title = {
+                MatchDialogSystemBars()
+                Text("同步帮助")
+            },
             text = { Text("两台手机使用同一个坚果云账号。\n\n应用密码：坚果云网页版 → 账户信息 → 安全选项 → 添加应用密码。\n\n服务器地址可使用默认值。") },
             confirmButton = { TextButton(onClick = { showSyncHelp = false }) { Text("知道了") } }
         )

@@ -1,14 +1,19 @@
 package com.thecutestgirl.app.ui.settings
 
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BatterySaver
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -43,14 +48,23 @@ fun BatterySettingsScreen(onBack: () -> Unit) {
         onBack = onBack
     ) {
         SettingsCard {
-            SettingsActionRow(
-                text = if (isIgnoringBatteryOptimizations) "已加入白名单" else "去设置",
-                icon = true,
-                iconVector = Icons.Outlined.BatterySaver,
-                enabled = !isIgnoringBatteryOptimizations,
-                container = false,
-                onClick = { context.openBatteryOptimizationSettings() }
-            )
+            if (isIgnoringBatteryOptimizations) {
+                Text(
+                    text = "已允许后台运行",
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            } else {
+                SettingsActionRow(
+                    text = "去设置",
+                    icon = true,
+                    iconVector = Icons.Outlined.BatterySaver,
+                    enabled = true,
+                    container = false,
+                    onClick = { context.openBatteryOptimizationSettings() }
+                )
+            }
         }
     }
 }

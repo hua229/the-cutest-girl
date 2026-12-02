@@ -5,7 +5,7 @@
 - 界面：Jetpack Compose（Material 3，克制的 iOS 风格、低饱和玫粉点缀、浅深主题与悬浮玻璃导航）
 - 数据：Room 数据库；数据默认只在本机，开启同步后两台手机通过私有坚果云 WebDAV 目录互相同步
 - 最低支持 Android 8.0（minSdk 26）
-- 当前版本：`5.0.2`（versionCode 48）
+- 当前版本：`5.0.3`（versionCode 49）
 
 ## 功能
 
@@ -66,11 +66,11 @@ $env:TCG_SIGNING_STORE_FILE = "C:\private\the-cutest-girl-debug.keystore"
 ./gradlew.bat :app:assembleDebug --offline
 ```
 
-当前普通 debug 产物命名为 `app/build/outputs/apk/debug/the_cutest_girl_v5.0.2_debug.apk`，文件名由 `versionName` 与构建变体动态生成。构建优先读取本机 `.signing/the-cutest-girl-debug.keystore`，也可通过上面的环境变量指定；密钥不提交到 Git。5.0.2 沿用 4.3.1 的固定证书 SHA-256：`b57546d5a5d3b7e4f395bded269c37ecb34cd7bc22cd9676d573588446221547`，不匹配时停止打包。
+当前普通 debug 产物命名为 `app/build/outputs/apk/debug/the_cutest_girl_v5.0.3_debug.apk`，文件名由 `versionName` 与构建变体动态生成。构建优先读取本机 `.signing/the-cutest-girl-debug.keystore`，也可通过上面的环境变量指定；密钥不提交到 Git。5.0.3 沿用 4.3.1 的固定证书 SHA-256：`b57546d5a5d3b7e4f395bded269c37ecb34cd7bc22cd9676d573588446221547`，不匹配时停止打包。
 
 5.0.0 历史交付副本：`deliverables/the_cutest_girl_v5.0.0.apk`，包名 `com.thecutestgirl.app`，版本 `5.0.0` / `46`；已通过 APK Signature Scheme v2 校验。文件 SHA-256：`b4d9e6ce46adbff0efa24152357679674ad59d275f37fedc740664a3ab01da9d`。5.0.1 安装包：`deliverables/the_cutest_girl_v5.0.1.apk`；版本 `5.0.1` / `47`，沿用固定证书，详情见 `deliverables/release-v5.0.1.json`。
 
-4.3.1 使用新固定签名：旧版原签名密钥已无法找到，因此旧签名用户首次升级前需要完整备份并迁移数据；不能仅靠提高版本号实现覆盖安装。已迁移到该固定证书的安装可继续覆盖升级至 5.0.2。需要独立安装的开发验证包时使用 `-PverificationApp`，它不替换日常应用。
+4.3.1 使用新固定签名：旧版原签名密钥已无法找到，因此旧签名用户首次升级前需要完整备份并迁移数据；不能仅靠提高版本号实现覆盖安装。已迁移到该固定证书的安装可继续覆盖升级至 5.0.3。需要独立安装的开发验证包时使用 `-PverificationApp`，它不替换日常应用。
 
 ## 测试
 
@@ -105,7 +105,7 @@ python tools/sync_test_server.py --port 18765 --root .verification/dav
 ./gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest -PverificationApp --offline
 
 # 3) 安装并运行
-adb install -r -t app/build/outputs/apk/debug/the_cutest_girl_v5.0.2_debug.apk
+adb install -r -t app/build/outputs/apk/debug/the_cutest_girl_v5.0.3_debug.apk
 adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb shell am instrument -w -r com.thecutestgirl.app.verification.test/com.thecutestgirl.app.sync.SyncRegressionRunner
 ```

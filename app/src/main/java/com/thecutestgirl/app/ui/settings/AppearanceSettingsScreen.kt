@@ -1,8 +1,6 @@
 package com.thecutestgirl.app.ui.settings
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,7 +23,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -45,12 +42,11 @@ fun AppearanceSettingsScreen(onBack: () -> Unit) {
             Column(Modifier.selectableGroup()) {
                 ThemeMode.entries.forEachIndexed { index, mode ->
                     val interactions = remember { MutableInteractionSource() }
-                    val pressed by interactions.collectIsPressedAsState()
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 56.dp)
-                            .background(if (pressed) scheme.onSurface.copy(alpha = 0.04f) else Color.Transparent)
+                            .settingsRowFeedback(interactions)
                             .selectable(
                                 selected = selected == mode,
                                 interactionSource = interactions,

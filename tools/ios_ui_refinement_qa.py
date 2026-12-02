@@ -14,6 +14,7 @@ no ADB side effects; --help is also offline.
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import datetime as dt
 import hashlib
 import json
@@ -24,7 +25,7 @@ import sys
 import time
 import xml.etree.ElementTree as ET
 
-from ios_ui_fixture import Device, PACKAGE, PARTNER, read_schema
+from ios_ui_fixture import Device, MISSING_PHOTO, PACKAGE, PARTNER, read_schema
 from ios_ui_qa import COMPONENT, UiQa, bounds, center, png_luminance, png_region_digest, require
 
 
@@ -159,7 +160,8 @@ class RefinementQa(UiQa):
         }
         controls = geometry["date_controls"]
         if name == "穿搭":
-            month = f"{self.fixture_day.year}年{self.fixture_day.month}月"
+            month = next((label for label in self.texts(root) if re.fullmatch(r"\d{4}年\d+月", label)), None)
+            require(month, "The outfit month is not visible in the fixed header")
             for label in (month, "上个月", "下个月"):
                 controls[label] = bounds(named(label, action=True))
             for node in root.iter("node"):
@@ -371,6 +373,11 @@ class RefinementQa(UiQa):
                 "Typing replaced the field's accessible name or lost its value")
         self.hide_keyboard()
         self.snapshot("filled-field-" + kind)
+        if kind == "outfit":
+            self.tap("关闭")
+            self.expect(present=("放弃这次编辑？", "继续编辑", "放弃"))
+            self.tap("继续编辑")
+            require(marker in self.field(label).get("text", ""), "Closing and continuing lost the draft")
         self.abandon_sheet()
         return {"visible_labels_and_editable_names": seen, "typed_field": label,
                 "accessible_name_preserved_after_input": True, "record_saved": False}
@@ -386,15 +393,27 @@ class RefinementQa(UiQa):
         self.fixture_home("饮食")
         self.tap("新增记录")
         root = self.expect(present=("记录饮食", "早餐", "午餐", "晚餐"))
-        visual = self.texts(root)
-        require("记录" not in visual and "编辑" not in visual, "Meal rows retain redundant right-hand labels")
+        parents = self.parents(root)
+        for meal in ("早餐", "午餐", "晚餐"):
+            meal_text = next(node for node in root.iter("node") if node.get("text") == meal)
+            row = meal_text
+            while row.get("clickable") != "true" and row in parents:
+                row = parents[row]
+            require(self.has_label(row, "编辑"), "Existing meal lacks the edit indicator: " + meal)
         self.assert_clean_copy(root)
         self.snapshot("meal-chooser-" + str(("早餐", "午餐", "晚餐").index(label)))
         self.tap(label)
         self.expect(present=("记录" + label, "保存", "返回"))
         self.scan_fields(("内容",), forbid=("评论",))
         self.back()
-        return {"meal": label, "existing_own_meal_opened": True, "record_saved": False}
+        self.notify("meal", self.fixture_day + dt.timedelta(days=1))
+        self.tap("新增记录")
+        self.expect(present=("记录饮食", "早餐", "午餐", "晚餐"), absent=("编辑",))
+        self.tap(label)
+        self.expect(present=("记录" + label, "保存", "关闭"))
+        self.tap("关闭")
+        self.expect(present=("新增记录",), absent=("保存", "放弃这次编辑？"))
+        return {"meal": label, "existing_own_meal_opened": True, "empty_meal_opened": True, "record_saved": False}
 
     def test_rich(self, theme):
         self.normal(theme)
@@ -421,10 +440,14 @@ class RefinementQa(UiQa):
 
     def test_missing_photo(self):
         self.normal("light")
-        self.fixture_home("穿搭")
+        self.open_missing_outfit()
         self.content_leaf("照片未同步", scroll=True)
         # Do not tap retry: this check is display-only and must never request sync.
         return {"missing_photo_placeholder_visible": True, "retry_invoked": False}
+
+    def open_missing_outfit(self):
+        row = next(row for row in self.fixture["outfits"] if row["photoPath"] == MISSING_PHOTO)
+        self.notify("outfit", dt.date.fromisoformat(row["date"]), row["id"])
 
     def replace_fixture_preferences(self, raw):
         """Transport only the disposable package's non-secret fixture settings."""
@@ -437,6 +460,37 @@ class RefinementQa(UiQa):
         digest = self.shell("run-as", PACKAGE, "sha256sum", "shared_prefs/settings.xml").split()[0]
         require(digest == hashlib.sha256(raw).hexdigest(),
                 "Fixture preference transfer did not preserve bytes")
+
+    def test_sync_idle_and_success(self):
+        self.normal("light")
+        self.shell("am", "force-stop", PACKAGE)
+        original = self.adb("exec-out", "run-as", PACKAGE, "cat", "shared_prefs/settings.xml", binary=True)
+        root = ET.fromstring(original)
+        for child in list(root):
+            if child.get("name") in {"last_sync_at", "last_sync_result"}:
+                root.remove(child)
+        try:
+            self.replace_fixture_preferences(ET.tostring(root, encoding="utf-8", xml_declaration=True))
+            self.home()
+            self.open_settings()
+            self.tap("云同步")
+            idle = self.expect(present=("未同步",), absent=("还没同步", "还没同步过"))
+            require(self.texts(idle).count("未同步") == 1, "The idle sync status is repeated")
+            self.snapshot("sync-idle")
+
+            self.shell("am", "force-stop", PACKAGE)
+            at = int(time.time() * 1000) - (2 * 60 + 5) * 60_000
+            ET.SubElement(root, "long", name="last_sync_at", value=str(at))
+            ET.SubElement(root, "string", name="last_sync_result").text = "同步成功"
+            self.replace_fixture_preferences(ET.tostring(root, encoding="utf-8", xml_declaration=True))
+            self.home()
+            self.open_settings()
+            self.tap("云同步")
+            self.expect(present=("已同步", "2 小时前"), absent=("刚刚同步", "未同步"))
+            return {"idle_label": "未同步", "success_label": "已同步", "age": "2 小时前"}
+        finally:
+            self.shell("am", "force-stop", PACKAGE)
+            self.replace_fixture_preferences(original)
 
     def test_sync_failure_state(self):
         self.normal("light")
@@ -453,7 +507,7 @@ class RefinementQa(UiQa):
             self.replace_fixture_preferences(ET.tostring(root, encoding="utf-8", xml_declaration=True))
             for theme in ("light", "dark"):
                 self.normal(theme)
-                self.fixture_home("穿搭")
+                self.open_missing_outfit()
                 tree, label = self.content_leaf("照片同步失败", scroll=True)
                 self.expect(present=("重试",), absent=("点一下重新同步", "同步完成后会自动出现"))
                 parents = self.parents(tree)
@@ -561,9 +615,10 @@ class RefinementQa(UiQa):
 
     def test_top_return(self):
         self.normal("light")
-        self.fixture_home("穿搭")
-        first_day = max(dt.date.fromisoformat(row["date"]) for row in self.fixture["outfits"]
-                        if dt.date.fromisoformat(row["date"]).replace(day=1) == self.fixture_day.replace(day=1))
+        dates = [dt.date.fromisoformat(row["date"]) for row in self.fixture["outfits"]]
+        month, _ = Counter(day.replace(day=1) for day in dates).most_common(1)[0]
+        first_day = max(day for day in dates if day.replace(day=1) == month)
+        self.notify("outfit", first_day)
         first_label = f"{first_day.month}月{first_day.day}日 星期" + "一二三四五六日"[first_day.weekday()]
 
         def visible_group():
@@ -629,18 +684,25 @@ class RefinementQa(UiQa):
         day_labels = list(dict.fromkeys(node.get("content-desc", "") for node in tree.iter("node")
                                       if re.fullmatch(rf"{first.year}年{first.month}月\d+日", node.get("content-desc", ""))))
         day_label = None
+        day_bounds = None
+        min_width = round(48 * self.original["density"] / 160)
         for value in day_labels:
             if self.selected(value):
                 continue
             try:
-                self.control(value)
+                rectangle = bounds(self.control(value))
             except AssertionError:
                 continue
+            if rectangle[2] - rectangle[0] < min_width:
+                continue
             day_label = value
+            day_bounds = rectangle
             break
         require(day_label, "Date strip has no visible alternative day")
         self.tap(day_label)
         require(self.selected(day_label), "Date strip did not select the requested full date")
+        require(bounds(self.control(day_label, clickable=False)) == day_bounds,
+                "A fully visible date moved after selection")
         self.snapshot("outfit-date-strip-selected")
         self.tap(label(first))
         self.expect(present=("选择月份", "确定", "取消"))
@@ -660,12 +722,20 @@ class RefinementQa(UiQa):
             return f"{day.month}月{day.day}日 星期" + "一二三四五六日"[day.weekday()]
         following = self.fixture_day + dt.timedelta(days=1)
         self.tap("后一天")
-        self.expect(present=(label(following), "记早餐", "记午餐", "记晚餐"))
+        self.expect(present=(label(following), "回到今天", "记早餐", "记午餐", "记晚餐"))
+        _, picker_top, _, picker_bottom = bounds(self.control(label(following)))
+        today = bounds(self.control("回到今天"))
+        require(picker_bottom <= today[1], "The picker and quick return still overlap")
+        self.tap("回到今天")
+        device_day = dt.date.fromisoformat(self.shell("date", "+%F").strip())
+        self.expect(present=(label(device_day), "今天"), absent=("回到今天",))
+        _, today_picker_top, _, today_picker_bottom = bounds(self.control(label(device_day)))
+        require((today_picker_top, today_picker_bottom) == (picker_top, picker_bottom),
+                "The date picker moved vertically when jumping to today")
+        self.notify("meal", following)
         self.tap("前一天")
         self.expect(present=(label(self.fixture_day),))
-        # The date label shares a parent with the separate "回到今天" action.
-        # Click its verified text point, not the center of that entire parent.
-        self.tap_content(label(self.fixture_day))
+        self.tap(label(self.fixture_day))
         self.expect(present=("确定", "取消"))
         self.snapshot("meal-date-picker")
         self.tap("取消")
@@ -701,6 +771,7 @@ class RefinementQa(UiQa):
                 self.check("outfit-fixed-header-and-return-to-top", self.test_top_return)
                 self.check("notification-date-and-record-targets", self.test_notification)
             if "syncstate" in groups:
+                self.check("synthetic-sync-idle-and-success", self.test_sync_idle_and_success)
                 self.check("synthetic-sync-failure-light-and-dark", self.test_sync_failure_state)
             if "dates" in groups:
                 self.check("outfit-month-picker-and-date-strip", self.test_outfit_dates)

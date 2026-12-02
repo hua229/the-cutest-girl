@@ -63,6 +63,7 @@ import com.thecutestgirl.app.sync.SyncManager
 import com.thecutestgirl.app.sync.SyncPhase
 import com.thecutestgirl.app.sync.SyncStatusStore
 import com.thecutestgirl.app.ui.components.AddRecordSheet
+import com.thecutestgirl.app.ui.components.MatchDialogSystemBars
 import com.thecutestgirl.app.ui.components.AppDatePickerDialog
 import com.thecutestgirl.app.ui.components.AppMonthPickerDialog
 import com.thecutestgirl.app.ui.components.DateNavRow
@@ -270,8 +271,8 @@ fun OutfitScreen(
                 val isCurrentMonth = month == YearMonth.from(today)
                 DateNavRow(
                     label = "${month.year}年${month.monthValue}月",
+                    pickerActionLabel = "选择月份",
                     subLabel = if (isCurrentMonth) null else "回到本月",
-                    subLabelClickable = !isCurrentMonth,
                     onSubLabelClick = { vm.toCurrentMonth() },
                     onLabelClick = { showMonthPicker = true },
                     onPrev = vm::previousMonth,
@@ -361,7 +362,10 @@ fun OutfitScreen(
     pendingManageDate?.let { dateText ->
         AlertDialog(
             onDismissRequest = { pendingManageDate = null },
-            title = { Text("放弃这次编辑？") },
+            title = {
+                MatchDialogSystemBars()
+                Text("放弃这次编辑？")
+            },
             text = { Text("未保存的照片和备注将被丢弃，然后进入当天的照片管理。") },
             confirmButton = {
                 TextButton(onClick = {

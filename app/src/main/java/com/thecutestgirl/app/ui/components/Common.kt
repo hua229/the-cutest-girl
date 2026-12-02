@@ -15,17 +15,23 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -58,6 +64,7 @@ import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.CloudQueue
 import androidx.compose.material.icons.outlined.CloudSync
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PhotoLibrary
@@ -97,7 +104,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
@@ -343,15 +354,11 @@ fun PageHeader(
     }
 }
 
-/**
- * 日期/月份切换条：◀ [label] ▶，中间区域可点（打开日历或月份弹窗）。
- * [subLabel] 是 [label] 下方的小字（「回到今天」「回到本月」可点 / 「今天」静态信息）；
- * 可点时是 [SoftCapsuleButton]，小尺寸 + 描边 + 按压反馈，不抢主视觉。
- * [subLabelClickable] 为 false 时它是静态徽标（同样做成胶囊，只是不可点），点它落到 [onLabelClick]。
- */
+/** 日期或月份选择、前后切换及可选的返回操作。 */
 @Composable
 fun DateNavRow(
     label: String,
+    pickerActionLabel: String,
     onLabelClick: () -> Unit,
     onPrev: () -> Unit,
     onNext: () -> Unit,
@@ -359,74 +366,73 @@ fun DateNavRow(
     nextContentDescription: String,
     modifier: Modifier = Modifier,
     subLabel: String? = null,
-    subLabelClickable: Boolean = false,
-    onSubLabelClick: () -> Unit = {}
+    onSubLabelClick: (() -> Unit)? = null
 ) {
     val scheme = MaterialTheme.colorScheme
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
+    Column(
+        modifier = modifier.fillMaxWidth().padding(horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // v4.0：可点区 40→48dp（8dp 网格）
-        IconButton(onClick = onPrev, modifier = Modifier.size(48.dp)) {
-            ArtworkIcon(Icons.Outlined.ChevronLeft, contentDescription = prevContentDescription, modifier = Modifier.size(20.dp))
-        }
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .heightIn(min = 48.dp)
-                .clickable(onClick = onLabelClick),
-            horizontalAlignment = Alignment.CenterHorizontally
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                label,
-                style = DateNumberStyle,
-                maxLines = 2,
-                textAlign = TextAlign.Center,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (!subLabel.isNullOrBlank()) {
-                Spacer(Modifier.height(4.dp))
-                if (subLabelClickable) {
-                    SoftCapsuleButton(
-                        onClick = onSubLabelClick,
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
-                    ) {
-                        Text(
-                            subLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = scheme.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                } else {
-                    // 静态徽标：v3.0 从带底胶囊退成一行安静的主色小字——
-                    // 「今天」只是信息不是操作，不该占一个按钮的视觉重量
+            IconButton(onClick = onPrev, modifier = Modifier.size(48.dp)) {
+                ArtworkIcon(Icons.Outlined.ChevronLeft, contentDescription = prevContentDescription,
+                    modifier = Modifier.size(20.dp))
+            }
+            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                Row(
+                    modifier = Modifier.heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(scheme.surfaceVariant)
+                        .clickable(role = Role.Button, onClickLabel = pickerActionLabel, onClick = onLabelClick)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
-                        subLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = scheme.primary,
-                        maxLines = 1,
+                        label,
+                        modifier = Modifier.weight(1f, fill = false),
+                        style = DateNumberStyle,
+                        color = scheme.onSurface,
+                        maxLines = 2,
+                        textAlign = TextAlign.Center,
                         overflow = TextOverflow.Ellipsis
                     )
+                    ArtworkIcon(Icons.Outlined.ExpandMore, contentDescription = null,
+                        tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                 }
             }
+            IconButton(onClick = onNext, modifier = Modifier.size(48.dp)) {
+                ArtworkIcon(Icons.Outlined.ChevronRight, contentDescription = nextContentDescription,
+                    modifier = Modifier.size(20.dp))
+            }
         }
-        IconButton(onClick = onNext, modifier = Modifier.size(48.dp)) {
-            ArtworkIcon(Icons.Outlined.ChevronRight, contentDescription = nextContentDescription, modifier = Modifier.size(20.dp))
+        if (!subLabel.isNullOrBlank()) {
+            Spacer(Modifier.height(4.dp))
+            if (onSubLabelClick != null) {
+                SoftCapsuleButton(onClick = onSubLabelClick) {
+                    Text(subLabel, style = MaterialTheme.typography.labelSmall, color = scheme.primary)
+                }
+            } else {
+                Box(
+                    modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(subLabel, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+                }
+            }
         }
     }
 }
 
 /**
  * 横向日期条：一个月里的每一天一个 chip，可横向滚动切换、点击选中。
- * - 选中：玫瑰色底 + 主色文字
+ * - 选中：玫瑰色底 + 对应高对比文字
  * - 今天：未选中时给一圈主色描边
  * - 有记录：数字下方一个主色小圆点（一眼看出哪天记过）
- * 选中项变化时自动把它滚到可视区。
+ * 选中项已完整可见时保持当前位置。
  */
 @Composable
 fun DayStrip(
@@ -440,10 +446,22 @@ fun DayStrip(
     val scheme = MaterialTheme.colorScheme
     val days = remember(month) { (1..month.lengthOfMonth()).map { month.atDay(it) } }
     val listState = rememberLazyListState()
+    val dayShape = RoundedCornerShape(12.dp)
 
     LaunchedEffect(month, selected) {
         val index = days.indexOf(selected)
-        if (index >= 0) listState.animateScrollToItem(index)
+        if (index < 0) return@LaunchedEffect
+
+        val layout = listState.layoutInfo
+        val item = layout.visibleItemsInfo.firstOrNull { it.key == selected.toString() }
+        when {
+            item == null -> listState.animateScrollToItem(index)
+            item.offset < layout.viewportStartOffset ->
+                listState.animateScrollBy((item.offset - layout.viewportStartOffset).toFloat())
+            item.offset + item.size > layout.viewportEndOffset ->
+                listState.animateScrollBy((item.offset + item.size - layout.viewportEndOffset).toFloat())
+            else -> Unit
+        }
     }
 
     LazyRow(
@@ -457,14 +475,14 @@ fun DayStrip(
             val isToday = day == today
             val hasPhoto = day in daysWithPhotos
             val textColor = when {
-                isSelected -> scheme.primary
+                isSelected -> scheme.onPrimaryContainer
                 isToday -> scheme.primary
                 else -> scheme.onSurface
             }
             Column(
                 modifier = Modifier
                     .width(48.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(dayShape)
                     .background(
                         if (isSelected) scheme.primaryContainer else Color.Transparent
                     )
@@ -472,8 +490,8 @@ fun DayStrip(
                         if (isToday && !isSelected) {
                             Modifier.border(
                                 width = 1.dp,
-                                color = scheme.primary.copy(alpha = 0.40f),
-                                shape = RoundedCornerShape(8.dp)
+                                color = scheme.primary.copy(alpha = 0.55f),
+                                shape = dayShape
                             )
                         } else Modifier
                     )
@@ -502,7 +520,7 @@ fun DayStrip(
                 Text(
                     day.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.CHINESE),
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (isSelected) scheme.primary else scheme.onSurfaceVariant
+                    color = if (isSelected) scheme.onPrimaryContainer else scheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(4.dp))
                 Box(
@@ -510,7 +528,9 @@ fun DayStrip(
                         .size(4.dp)
                         .clip(CircleShape)
                         .background(
-                            if (hasPhoto) scheme.primary.copy(alpha = 0.7f) else Color.Transparent
+                            if (hasPhoto) {
+                                (if (isSelected) scheme.onPrimaryContainer else scheme.primary).copy(alpha = 0.7f)
+                            } else Color.Transparent
                         )
                 )
             }
@@ -533,7 +553,10 @@ fun AppMonthPickerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("选择月份", style = MaterialTheme.typography.titleMedium) },
+        title = {
+            MatchDialogSystemBars()
+            Text("选择月份", style = MaterialTheme.typography.titleMedium)
+        },
         text = {
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -619,6 +642,7 @@ fun AppDatePickerDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
     ) {
+        MatchDialogSystemBars()
         DatePicker(state = state)
     }
 }
@@ -629,7 +653,10 @@ fun ConfirmDeleteDialog(visible: Boolean, onConfirm: () -> Unit, onDismiss: () -
     if (!visible) return
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("删除", style = MaterialTheme.typography.titleMedium) },
+        title = {
+            MatchDialogSystemBars()
+            Text("删除", style = MaterialTheme.typography.titleMedium)
+        },
         text = { Text("删除后就找不回来了，确定要删除吗？", style = MaterialTheme.typography.bodyMedium) },
         confirmButton = {
             TextButton(onClick = onConfirm) {
@@ -647,25 +674,25 @@ enum class SyncStatusKind { Idle, Syncing, Success, Partial, Failure }
 
 /**
  * 同步状态条：图标 + 场景化文案 + 可选原因 + 失败重试。
- * - 空闲：灰色小图标「还没同步」
+ * - 空闲：灰色小图标「未同步」
  * - 同步中：环形进度 +「同步中…」（调用方同时禁用触发按钮）
- * - 成功：绿色对勾 +「刚刚同步」+ 上次时间
+ * - 成功：绿色对勾 +「已同步」+ 上次时间
  * - 部分同步：显示待重传记录或本轮跳过的数据
  * - 失败：红色 +「同步失败」+ 简短原因 + 重试按钮
  */
 @Composable
 fun SyncStatusBar(
     kind: SyncStatusKind,
-    subText: String = "",
+    subText: String? = null,
     reason: String? = null,
     onRetry: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
     val title = when (kind) {
-        SyncStatusKind.Idle -> "还没同步"
+        SyncStatusKind.Idle -> "未同步"
         SyncStatusKind.Syncing -> "同步中…"
-        SyncStatusKind.Success -> "刚刚同步"
+        SyncStatusKind.Success -> "已同步"
         SyncStatusKind.Partial -> "部分同步"
         SyncStatusKind.Failure -> "同步失败"
     }
@@ -681,61 +708,59 @@ fun SyncStatusBar(
         else -> scheme.onSurface
     }
 
-    Row(
+    val retryButton: @Composable () -> Unit = {
+        if (onRetry != null) {
+            SoftCapsuleButton(onClick = onRetry) {
+                Text("重试", style = MaterialTheme.typography.labelLarge, color = iconTint)
+            }
+        }
+    }
+    val detail = reason?.takeIf { it.isNotBlank() } ?: subText?.takeIf { it.isNotBlank() }
+
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .solidCard(cornerRadius = 16.dp)
-            .padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(16.dp)
     ) {
-        if (kind == SyncStatusKind.Syncing) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(20.dp),
-                strokeWidth = 2.dp,
-                color = scheme.secondary
-            )
-        } else {
-            ArtworkIcon(
-                imageVector = when (kind) {
-                    SyncStatusKind.Success -> Icons.Outlined.CheckCircleOutline
-                    SyncStatusKind.Partial -> Icons.Outlined.Warning
-                    SyncStatusKind.Failure -> Icons.Outlined.CloudOff
-                    else -> Icons.Outlined.CloudQueue
-                },
-                contentDescription = null,
-                tint = iconTint,
-                modifier = Modifier.size(20.dp)
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                title,
-                style = MaterialTheme.typography.labelLarge,
-                color = titleColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            val detail = reason?.takeIf { it.isNotBlank() } ?: subText.takeIf { it.isNotBlank() }
-            if (detail != null) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    detail,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
+        val stackRetry = onRetry != null && (maxWidth < 260.dp || LocalDensity.current.fontScale > 1.3f)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (kind == SyncStatusKind.Syncing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.dp,
+                        color = scheme.secondary
+                    )
+                } else {
+                    ArtworkIcon(
+                        imageVector = when (kind) {
+                            SyncStatusKind.Success -> Icons.Outlined.CheckCircleOutline
+                            SyncStatusKind.Partial -> Icons.Outlined.Warning
+                            SyncStatusKind.Failure -> Icons.Outlined.CloudOff
+                            else -> Icons.Outlined.CloudQueue
+                        },
+                        contentDescription = null,
+                        tint = iconTint,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Column(
+                    modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(title, style = MaterialTheme.typography.labelLarge, color = titleColor)
+                    if (detail != null) {
+                        Text(detail, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+                    }
+                }
+                if (!stackRetry) retryButton()
             }
-        }
-        if (onRetry != null) {
-            Spacer(Modifier.width(8.dp))
-            SoftCapsuleButton(onClick = onRetry) {
-                Text(
-                    "重试",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = iconTint
-                )
+            if (stackRetry) {
+                Box(Modifier.align(Alignment.End)) { retryButton() }
             }
         }
     }
@@ -837,29 +862,36 @@ fun PhotoViewerDialog(
                     onTap = onDismiss
                 )
             }
-            if (photos.size > 1) {
-                Text(
-                    "${pagerState.currentPage + 1} / ${photos.size}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Color.White,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 48.dp)
-                )
-            }
-            IconButton(
-                onClick = onDismiss,
+            Box(
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                     .padding(8.dp)
-                    .size(48.dp)
+                    .heightIn(min = 48.dp)
             ) {
-                ArtworkIcon(
-                    Icons.Outlined.Close,
-                    contentDescription = "关闭",
-                    tint = Color.White,
-                    modifier = Modifier.size(24.dp)
-                )
+                if (photos.size > 1) {
+                    val page = pagerState.currentPage + 1
+                    Text(
+                        "$page / ${photos.size}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White,
+                        modifier = Modifier.align(Alignment.Center).clearAndSetSemantics {
+                            contentDescription = "第 $page 张，共 ${photos.size} 张"
+                        }
+                    )
+                }
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.align(Alignment.CenterEnd).size(48.dp)
+                ) {
+                    ArtworkIcon(
+                        Icons.Outlined.Close,
+                        contentDescription = "关闭",
+                        tint = Color.White,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
             }
         }
     }

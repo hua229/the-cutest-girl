@@ -9,6 +9,8 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -41,14 +44,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.thecutestgirl.app.ui.components.AppTopBar
 import com.thecutestgirl.app.ui.components.ArtworkIcon
@@ -109,11 +116,11 @@ internal fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
 
 /** 组内发丝线：左缩进与输入文字对齐，右不缩进（裁到卡片圆角内）。 */
 @Composable
-internal fun SettingsDivider() {
+internal fun SettingsDivider(startInset: Dp = 16.dp) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp)
+            .padding(start = startInset)
             .height(0.5.dp)
             .background(appPalette.hairline)
     )
@@ -133,6 +140,8 @@ internal fun SettingsField(
     modifier: Modifier = Modifier,
     keyboardType: KeyboardType = KeyboardType.Text,
     visualTransformation: VisualTransformation = VisualTransformation.None,
+    imeAction: ImeAction = ImeAction.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
     trailing: (@Composable () -> Unit)? = null
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -153,7 +162,8 @@ internal fun SettingsField(
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface),
                     cursorBrush = SolidColor(scheme.primary),
                     visualTransformation = visualTransformation,
-                    keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                    keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
+                    keyboardActions = keyboardActions,
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
@@ -174,6 +184,19 @@ internal fun SettingsField(
     }
 }
 
+/** 同一套列表反馈用于点按和键盘导航。 */
+@Composable
+internal fun Modifier.settingsRowFeedback(interactions: MutableInteractionSource): Modifier {
+    val pressed by interactions.collectIsPressedAsState()
+    val focused by interactions.collectIsFocusedAsState()
+    val color = MaterialTheme.colorScheme.onSurface
+    return background(when {
+        pressed -> color.copy(alpha = 0.08f)
+        focused -> color.copy(alpha = 0.06f)
+        else -> Color.Transparent
+    })
+}
+
 /** 次要操作行：左图标 + 文案，整行可点，禁用时降到 38% 透明度。 */
 @Composable
 internal fun SettingsActionRow(
@@ -185,14 +208,15 @@ internal fun SettingsActionRow(
     onClick: () -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
-    val tint = if (enabled) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.38f)
-    // 全站统一不用系统 ripple 方框，反馈由卡片本身的投影与按压色承担
+    val tint = if (enabled) scheme.primary else scheme.onSurfaceVariant
+    val contentAlpha = if (enabled) 1f else 0.38f
     val interactionSource = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
             .then(if (container) Modifier.solidCard(cornerRadius = 16.dp, drawHairline = false) else Modifier)
+            .settingsRowFeedback(interactionSource)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -208,20 +232,20 @@ internal fun SettingsActionRow(
                 imageVector = iconVector,
                 contentDescription = null,
                 tint = tint,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(20.dp).alpha(contentAlpha)
             )
             Spacer(Modifier.width(8.dp))
         }
-        Text(text, style = MaterialTheme.typography.bodyLarge, color = tint)
+        Text(text, style = MaterialTheme.typography.bodyLarge, color = tint.copy(alpha = contentAlpha))
     }
 }
 
-/** 同步时间的相对文案：刚刚 / N 分钟前 / N 小时前 / 具体日期。 */
-internal fun relativeSyncTime(at: Long): String {
-    if (at <= 0L) return "还没同步过"
+/** 有记录时显示相对时间，日期较久时显示具体时间。 */
+internal fun relativeSyncTime(at: Long): String? {
+    if (at <= 0L) return null
     val diff = System.currentTimeMillis() - at
     return when {
-        diff < 60_000L -> "刚刚同步"
+        diff < 60_000L -> "刚刚"
         diff < 3_600_000L -> "${diff / 60_000L} 分钟前"
         diff < 86_400_000L -> "${diff / 3_600_000L} 小时前"
         else -> SimpleDateFormat("M月d日 HH:mm", Locale.CHINA).format(Date(at))
