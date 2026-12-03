@@ -53,6 +53,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.haze
 import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -71,7 +73,6 @@ import com.thecutestgirl.app.ui.components.DayStrip
 import com.thecutestgirl.app.ui.components.EmptyHint
 import com.thecutestgirl.app.ui.components.FloatingTopBar
 import com.thecutestgirl.app.ui.components.LocalAppBottomInset
-import com.thecutestgirl.app.ui.components.PageHeader
 import com.thecutestgirl.app.ui.components.PhotoImage
 import com.thecutestgirl.app.ui.components.PhotoSyncPlaceholder
 import com.thecutestgirl.app.ui.components.rememberToday
@@ -191,7 +192,7 @@ fun OutfitScreen(
             listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 16
         }
     }
-    // 顶栏 / FAB 共用的模糊采样源已移除：底栏的采样源在 AppRoot，页面内再挂一份是纯开销
+    val topBarHazeState = remember { HazeState() }
 
     // 保留实测高度，避免从设置返回时内容起点跳动。
     var headerHeightPx by rememberSaveable { mutableIntStateOf(0) }
@@ -207,10 +208,10 @@ fun OutfitScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            // ---------- 内容区（模糊采样源，只服务底部液态玻璃导航栏）----------
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .haze(topBarHazeState)
             ) {
                 if (dayGroups.isEmpty()) {
                     EmptyHint(
@@ -255,19 +256,18 @@ fun OutfitScreen(
 
             // ---------- 统一页头与日期导航 ----------
             FloatingTopBar(
+                title = "穿搭",
+                hazeState = topBarHazeState,
+                onOpenSettings = onOpenSettings,
+                onAdd = { openAddSheet(selectedDate) },
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .onSizeChanged { headerHeightPx = it.height }
+                    .onSizeChanged { headerHeightPx = it.height },
+                // 滚动后点击标题回到顶部。
+                onClick = if (scrolled) ({
+                    topBarScope.launch { listState.animateScrollToItem(0) }
+                }) else null
             ) {
-                PageHeader(
-                    title = "穿搭",
-                    onOpenSettings = onOpenSettings,
-                    onAdd = { openAddSheet(selectedDate) },
-                    // 滚动后点击标题回到顶部。
-                    onClick = if (scrolled) ({
-                        topBarScope.launch { listState.animateScrollToItem(0) }
-                    }) else null
-                )
                 val isCurrentMonth = month == YearMonth.from(today)
                 DateNavRow(
                     label = "${month.year}年${month.monthValue}月",

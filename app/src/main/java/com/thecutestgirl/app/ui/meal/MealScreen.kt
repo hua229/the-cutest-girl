@@ -57,6 +57,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.haze
 import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -77,7 +79,6 @@ import com.thecutestgirl.app.ui.components.SheetTextField
 import com.thecutestgirl.app.ui.components.photoFrame
 import com.thecutestgirl.app.ui.components.photoShape
 import com.thecutestgirl.app.ui.components.LocalAppBottomInset
-import com.thecutestgirl.app.ui.components.PageHeader
 import com.thecutestgirl.app.ui.components.MatchDialogSystemBars
 import com.thecutestgirl.app.ui.components.PartnerMark
 import com.thecutestgirl.app.ui.components.PhotoImage
@@ -124,7 +125,7 @@ fun MealDuotoneIcon(mealType: Int, size: Dp = 20.dp, modifier: Modifier = Modifi
 
 /**
  * v2.5.3：顶栏高度改实测（原因同穿搭页）。原来按字号手算的 140dp，只要动一次
- * PageHeader 的内边距或副标题字号就会失效，表现为「早餐」被玻璃卡压住。
+ * 顶栏的内边距或副标题字号变化时会导致「早餐」被顶栏压住。
  */
 
 /**
@@ -196,7 +197,7 @@ fun MealScreen(
             listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 16
         }
     }
-    // 顶栏 / FAB 共用的模糊采样源已移除：底栏的采样源在 AppRoot，页面内再挂一份是纯开销
+    val topBarHazeState = remember { HazeState() }
 
     // 新增记录抽屉：统一走 AddRecordSheet，写入复用现有 MealEditViewModel
     val addVm: MealEditViewModel = viewModel()
@@ -215,10 +216,10 @@ fun MealScreen(
     val topArea = with(density) { headerHeightPx.toDp() } + 10.dp
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // ---------- 内容区（模糊采样源，只服务底部液态玻璃导航栏）----------
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .haze(topBarHazeState)
         ) {
             LazyColumn(
                 state = listState,
@@ -252,19 +253,18 @@ fun MealScreen(
 
         // ---------- 固定页头与日期导航 ----------
         FloatingTopBar(
+            title = "饮食",
+            hazeState = topBarHazeState,
+            onOpenSettings = onOpenSettings,
+            onAdd = { showMealTypePicker = true },
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .onSizeChanged { headerHeightPx = it.height }
+                .onSizeChanged { headerHeightPx = it.height },
+            // 滚动后点击标题回到顶部。
+            onClick = if (scrolled) ({
+                topBarScope.launch { listState.animateScrollToItem(0) }
+            }) else null
         ) {
-            PageHeader(
-                title = "饮食",
-                onOpenSettings = onOpenSettings,
-                onAdd = { showMealTypePicker = true },
-                // 滚动后点击标题回到顶部。
-                onClick = if (scrolled) ({
-                    topBarScope.launch { listState.animateScrollToItem(0) }
-                }) else null
-            )
             val isToday = date == today
             DateNavRow(
                 label = "${date.toCnShort()} ${date.toWeekday()}",

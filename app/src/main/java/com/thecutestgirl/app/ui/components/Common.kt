@@ -2,8 +2,6 @@ package com.thecutestgirl.app.ui.components
 
 import com.thecutestgirl.app.ui.theme.appPalette
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.ui.layout.Layout
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -55,7 +53,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.CheckCircleOutline
 import androidx.compose.material.icons.outlined.ChevronLeft
@@ -308,52 +305,6 @@ fun PartnerMark(name: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** 固定大标题与右侧设置、新增操作。 */
-@Composable
-fun PageHeader(
-    title: String,
-    modifier: Modifier = Modifier,
-    onClick: (() -> Unit)? = null,
-    onOpenSettings: (() -> Unit)? = null,
-    onAdd: (() -> Unit)? = null
-) {
-    Row(
-        modifier = modifier.fillMaxWidth().heightIn(min = 64.dp)
-            .padding(top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                .then(if (onClick != null) Modifier.clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null, role = Role.Button, onClick = onClick) else Modifier),
-            contentAlignment = Alignment.CenterStart
-        ) {
-            Text(
-                title,
-                style = MaterialTheme.typography.headlineLarge.copy(
-                    fontSize = 32.sp, lineHeight = 38.4.sp,
-                    fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(vertical = 4.dp)
-            )
-        }
-        if (onOpenSettings != null) {
-            IconButton(onClick = onOpenSettings, modifier = Modifier.size(48.dp)) {
-                ArtworkIcon(Icons.Outlined.Settings, contentDescription = "设置",
-                    tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(24.dp))
-            }
-        }
-        if (onAdd != null) {
-            IconButton(onClick = onAdd, modifier = Modifier.size(48.dp)) {
-                ArtworkIcon(Icons.Outlined.Add, contentDescription = "新增记录",
-                    tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
-            }
-        }
-    }
-}
-
 /** 日期或月份选择、前后切换及可选的返回操作。 */
 @Composable
 fun DateNavRow(
@@ -384,7 +335,7 @@ fun DateNavRow(
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
                 Row(
                     modifier = Modifier.heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(CircleShape)
                         .background(scheme.surfaceVariant)
                         .clickable(role = Role.Button, onClickLabel = pickerActionLabel, onClick = onLabelClick)
                         .padding(horizontal = 12.dp, vertical = 6.dp),

@@ -28,6 +28,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,10 +49,16 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.thecutestgirl.app.R
+import com.thecutestgirl.app.ui.theme.PinkInk
+import com.thecutestgirl.app.ui.theme.PinkSoft
+import com.thecutestgirl.app.ui.theme.TextPrimary
 import com.thecutestgirl.app.ui.theme.appPalette
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
@@ -196,15 +204,90 @@ fun Modifier.quietTopAppBar(): Modifier {
     }
 }
 
-/** 固定页头使用整块页面底色，不呈现独立框体，也不透出下方滚动内容。 */
+/** 三个主页共用的悬浮顶栏。有日期导航时在标题下方放一颗独立胶囊。 */
 @Composable
 fun FloatingTopBar(
+    title: String,
+    hazeState: HazeState,
+    onOpenSettings: () -> Unit,
+    onAdd: () -> Unit,
     modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit
+    onClick: (() -> Unit)? = null,
+    dateContent: (@Composable ColumnScope.() -> Unit)? = null
 ) {
-    Column(modifier = modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)
-        .padding(horizontal = 20.dp, vertical = 8.dp)
-        .padding(bottom = 4.dp), content = content)
+    val scheme = MaterialTheme.colorScheme
+    val settingsColors = IconButtonDefaults.iconButtonColors(contentColor = TextPrimary)
+    val addColors = IconButtonDefaults.iconButtonColors(contentColor = PinkInk)
+
+    Column(
+        modifier = modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 4.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                .homeCapsule(hazeState, scheme.background)
+                .padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                    .then(if (onClick != null) Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null, role = Role.Button, onClick = onClick
+                    ) else Modifier),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            IconButton(onClick = onOpenSettings, colors = settingsColors, modifier = Modifier.size(48.dp)) {
+                Icon(painterResource(R.drawable.ic_home_top_settings), "设置", modifier = Modifier.size(28.dp))
+            }
+            IconButton(onClick = onAdd, colors = addColors, modifier = Modifier.size(48.dp)) {
+                Icon(painterResource(R.drawable.ic_home_top_add), "新增记录", modifier = Modifier.size(26.dp))
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+        if (dateContent != null) {
+            // 浅深主题都用浅色玻璃，日期控件使用对应的深色文字。
+            MaterialTheme(
+                colorScheme = scheme.copy(
+                    onSurface = TextPrimary,
+                    onSurfaceVariant = Color(0xFF303039),
+                    surfaceVariant = Color(0xFFF0EDF0).copy(alpha = 0.62f),
+                    primary = Color(0xFF50253A),
+                    primaryContainer = PinkSoft,
+                    onPrimaryContainer = PinkInk
+                )
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth()
+                        .homeCapsule(hazeState, scheme.background)
+                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                    content = dateContent
+                )
+            }
+        }
+    }
+}
+
+private fun Modifier.homeCapsule(hazeState: HazeState, backdropColor: Color): Modifier {
+    val shape = RoundedCornerShape(28.dp)
+    val glass = Color(0xFFFFF9F6)
+    return clip(shape)
+        .hazeChild(state = hazeState) {
+            backgroundColor = backdropColor
+            blurRadius = 12.dp
+            noiseFactor = 0f
+            tints = listOf(HazeTint(glass.copy(alpha = 0.62f)))
+            fallbackTint = HazeTint(glass.copy(alpha = 0.88f))
+        }
+        .border(0.75.dp, Color(0xAADED4D5), shape)
 }
 
 // ---------------- 按钮 ----------------
@@ -355,7 +438,7 @@ fun SoftCapsuleButton(
     )
 }
 
-// ---------------- 液态玻璃底栏材质（全 app 唯一保留的背景模糊）----------------
+// ---------------- 液态玻璃底栏材质 ----------------
 
 /** 导航玻璃边缘，浅深材质均由主题提供。 */
 internal fun DrawScope.drawGlassChrome(cornerRadius: Float, highlight: Color, edge: Color) {

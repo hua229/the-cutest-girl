@@ -50,6 +50,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.haze
 import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -74,7 +76,6 @@ import com.thecutestgirl.app.ui.components.SheetTextField
 import com.thecutestgirl.app.ui.components.photoFrame
 import com.thecutestgirl.app.ui.components.photoShape
 import com.thecutestgirl.app.ui.components.LocalAppBottomInset
-import com.thecutestgirl.app.ui.components.PageHeader
 import com.thecutestgirl.app.ui.components.PartnerMark
 import com.thecutestgirl.app.ui.components.PhotoImage
 import com.thecutestgirl.app.ui.components.rememberToday
@@ -141,7 +142,7 @@ fun EventScreen(
             listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 16
         }
     }
-    // 顶栏 / FAB 共用的模糊采样源已移除：底栏的采样源在 AppRoot，页面内再挂一份是纯开销
+    val topBarHazeState = remember { HazeState() }
 
     // 新增记录抽屉：统一 AddRecordSheet，写入复用现有 EventEditViewModel
     val addVm: EventEditViewModel = viewModel()
@@ -207,10 +208,10 @@ fun EventScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            // ---------- 内容区（模糊采样源，只服务底部液态玻璃导航栏）----------
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .haze(topBarHazeState)
             ) {
                 LazyColumn(
                     state = listState,
@@ -266,20 +267,18 @@ fun EventScreen(
 
             // ---------- 悬浮顶栏（事件是时间线，只有标题行） ----------
             FloatingTopBar(
+                title = "点滴",
+                hazeState = topBarHazeState,
+                onOpenSettings = onOpenSettings,
+                onAdd = ::openAddSheet,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .onSizeChanged { headerHeightPx = it.height }
-            ) {
-                PageHeader(
-                    title = "点滴",
-                    onOpenSettings = onOpenSettings,
-                    onAdd = ::openAddSheet,
-                    // 点标题回到顶部，右侧保留设置与新增。
-                    onClick = if (scrolled) ({
-                        topBarScope.launch { listState.animateScrollToItem(0) }
-                    }) else null
-                )
-            }
+                    .onSizeChanged { headerHeightPx = it.height },
+                // 滚动后点击标题回到顶部。
+                onClick = if (scrolled) ({
+                    topBarScope.launch { listState.animateScrollToItem(0) }
+                }) else null
+            )
 
         }
     }

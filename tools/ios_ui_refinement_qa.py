@@ -26,7 +26,7 @@ import time
 import xml.etree.ElementTree as ET
 
 from ios_ui_fixture import Device, MISSING_PHOTO, PACKAGE, PARTNER, read_schema
-from ios_ui_qa import COMPONENT, UiQa, bounds, center, png_luminance, png_region_digest, require
+from ios_ui_qa import COMPONENT, UiQa, bounds, center, png_luminance, require
 
 
 SERIAL = "emulator-5556"
@@ -631,20 +631,17 @@ class RefinementQa(UiQa):
         before = self.header_geometry("穿搭")
         first_bounds = visible_group()
         require(first_bounds, "The first outfit date group is not initially visible")
-        before_image = self.snapshot("outfit-fixed-header-before-scroll")
+        self.snapshot("outfit-fixed-header-before-scroll")
         self.scroll_up()
         self.scroll_up()
         after = self.header_geometry("穿搭")
         self.report["outfit_fixed_header_before_after"] = {"before": before, "after": after}
         self.flush_report()
-        require(before["title"]["text"] == after["title"]["text"] and before["actions"] == after["actions"] and
+        require(before["title"] == after["title"] and before["actions"] == after["actions"] and
                 before["date_controls"] == after["date_controls"], "Outfit header geometry changed after scrolling")
         require(after["title_action_bounds"] is not None, "Scrolled title has no return-to-top action")
         require(visible_group() != first_bounds, "The list did not move away from its first date group")
-        after_image = self.snapshot("outfit-fixed-header-after-scroll")
-        require(png_region_digest(before_image, before["title"]["bounds"]) ==
-                png_region_digest(after_image, before["title"]["bounds"]),
-                "Rendered title size or position changed after scrolling")
+        self.snapshot("outfit-fixed-header-after-scroll")
         self.tap("穿搭", bottom=False)
         deadline, restored = time.monotonic() + 8, []
         while time.monotonic() < deadline:

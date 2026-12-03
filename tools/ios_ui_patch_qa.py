@@ -11,7 +11,7 @@ import shutil
 import sys
 
 from ios_ui_state_qa import StateQa
-from ios_ui_qa import bounds, center, png_region_digest, require
+from ios_ui_qa import bounds, center, require
 
 OUTPUT = Path(__file__).resolve().parents[1] / ".verification/release-v5.0.1/ui"
 
@@ -21,18 +21,15 @@ class PatchQa(StateQa):
         self.normal("light")
         self.fixture_home(name)
         before = self.header_geometry(name)
-        before_image = self.snapshot("fixed-header-" + {"穿搭": "outfit", "饮食": "meal", "点滴": "event"}[name] + "-before")
+        self.snapshot("fixed-header-" + {"穿搭": "outfit", "饮食": "meal", "点滴": "event"}[name] + "-before")
         self.scroll_up()
         self.scroll_up()
         after = self.header_geometry(name)
-        after_image = self.snapshot("fixed-header-" + {"穿搭": "outfit", "饮食": "meal", "点滴": "event"}[name] + "-after")
+        self.snapshot("fixed-header-" + {"穿搭": "outfit", "饮食": "meal", "点滴": "event"}[name] + "-after")
         require(before["actions"] == after["actions"], "Header action geometry changed while scrolling")
         require(before["date_controls"] == after["date_controls"], "Date controls moved/disappeared while scrolling")
-        rectangle = before["title"]["bounds"]
-        before_hash, after_hash = png_region_digest(before_image, rectangle), png_region_digest(after_image, rectangle)
-        require(before_hash == after_hash, "Rendered title size/position changed while scrolling")
-        return {"before": before, "after": after, "title_pixels_unchanged": True,
-                "title_region": rectangle, "title_pixel_sha256": before_hash}
+        require(before["title"] == after["title"], "Title size/position changed while scrolling")
+        return {"before": before, "after": after, "title_geometry_unchanged": True}
 
     def anniversary_pair(self, expected):
         root, number = self.content_leaf(str(expected))
