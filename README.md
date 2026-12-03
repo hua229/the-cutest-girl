@@ -5,7 +5,7 @@
 - 界面：Jetpack Compose（Material 3，克制的 iOS 风格、低饱和玫粉点缀、浅深主题与悬浮玻璃导航）
 - 数据：Room 数据库；数据默认只在本机，开启同步后两台手机通过私有坚果云 WebDAV 目录互相同步
 - 最低支持 Android 8.0（minSdk 26）
-- 当前版本：`5.0.3`（versionCode 49）
+- 当前版本：`5.0.4`（versionCode 50）
 
 ## 功能
 
@@ -25,11 +25,11 @@
 | 数据备份 | 导出记录、照片和设备身份为 ZIP；新机可从备份恢复 |
 | 后台不被冻结 | 加入电池优化白名单，避免后台同步被系统掐断 |
 
-5.0.1 的顶部栏无独立框体、无边框和圆角底板，使用页面同色背景完整遮住下方滚动内容。三个主页的页头固定为 32sp，穿搭与饮食的日期导航始终显示，滚动不再缩放标题或收起日期。纪念日「第 / 还有」提升到 20sp，天数与「天」对齐同一文字基线，「天」约为数字字号的 75%，并适配小屏和大字体。内容卡维持实色表面，玻璃模糊保留给底部导航；主题切换保留当前页面与未保存内容。
+三个主页共用悬浮玻璃标题胶囊，内含标题、细描边空心设置齿轮和莓红新增按钮。穿搭和饮食的日期导航放在下方的独立胶囊里，滑动时标题和日期保持固定。纪念日「第 / 还有」使用 20sp，天数与「天」对齐同一文字基线，「天」约为数字字号的 75%，并适配小屏和大字体。内容卡维持实色表面，主题切换保留当前页面与未保存内容。
 
 5.0.1 的验证记录：19 项 JVM 单测、11 项 UI 场景通过；Kotlin / AndroidTest 编译与正常包构建通过，lint 0 错误 / 6 警告 / 2 信息，固定签名核验通过。 详见 `deliverables/release-v5.0.1.json`。历史 5.0.0 已通过 Kotlin / AndroidTest 编译、19 项 JVM 单测、独立模拟器 33 项设备回归与签名校验，lint 为 0 错误 / 6 警告 / 2 信息，证据见 `deliverables/release-v5.0.0.json`。原 41 项 UI 场景与截图来自 4.3.1（45）功能阶段，不作为 5.0.1 的新增验证结果；分阶段范围见 `deliverables/ui-refinement/validation.md`，当前规范见 `docs/design-system.md`。
 
-新增操作使用统一生成的磨砂加号；页面去掉标语、示例和重复说明，新增与编辑复用有常驻字段名的输入组件。系统字体与字号缩放、真实作者、日期、错误及确认信息继续保留；输入语义同时供读屏与智能体定位。
+主页标题栏内的新增操作使用描边加号。新增与编辑复用有常驻字段名的输入组件，支持系统字体和字号缩放，真实作者、日期、错误及确认信息可供读屏定位。
 
 13 套图标素材通过原生 `image_gen` 生成。用户指定 Image2，但工具未暴露实际模型 ID；relay 路径检查时没有 API 凭据，因此不作已核验模型的声明。
 
@@ -66,11 +66,11 @@ $env:TCG_SIGNING_STORE_FILE = "C:\private\the-cutest-girl-debug.keystore"
 ./gradlew.bat :app:assembleDebug --offline
 ```
 
-当前普通 debug 产物命名为 `app/build/outputs/apk/debug/the_cutest_girl_v5.0.3_debug.apk`，文件名由 `versionName` 与构建变体动态生成。构建优先读取本机 `.signing/the-cutest-girl-debug.keystore`，也可通过上面的环境变量指定；密钥不提交到 Git。5.0.3 沿用 4.3.1 的固定证书 SHA-256：`b57546d5a5d3b7e4f395bded269c37ecb34cd7bc22cd9676d573588446221547`，不匹配时停止打包。
+当前普通 debug 产物命名为 `app/build/outputs/apk/debug/the_cutest_girl_v5.0.4_debug.apk`，文件名由 `versionName` 与构建变体动态生成。构建优先读取本机 `.signing/the-cutest-girl-debug.keystore`，也可通过上面的环境变量指定；密钥不提交到 Git。5.0.4 沿用 4.3.1 的固定证书 SHA-256：`b57546d5a5d3b7e4f395bded269c37ecb34cd7bc22cd9676d573588446221547`，不匹配时停止打包。
 
 5.0.0 历史交付副本：`deliverables/the_cutest_girl_v5.0.0.apk`，包名 `com.thecutestgirl.app`，版本 `5.0.0` / `46`；已通过 APK Signature Scheme v2 校验。文件 SHA-256：`b4d9e6ce46adbff0efa24152357679674ad59d275f37fedc740664a3ab01da9d`。5.0.1 安装包：`deliverables/the_cutest_girl_v5.0.1.apk`；版本 `5.0.1` / `47`，沿用固定证书，详情见 `deliverables/release-v5.0.1.json`。
 
-4.3.1 使用新固定签名：旧版原签名密钥已无法找到，因此旧签名用户首次升级前需要完整备份并迁移数据；不能仅靠提高版本号实现覆盖安装。已迁移到该固定证书的安装可继续覆盖升级至 5.0.3。需要独立安装的开发验证包时使用 `-PverificationApp`，它不替换日常应用。
+4.3.1 使用新固定签名：旧版原签名密钥已无法找到，因此旧签名用户首次升级前需要完整备份并迁移数据；不能仅靠提高版本号实现覆盖安装。已迁移到该固定证书的安装可继续覆盖升级至 5.0.4。需要独立安装的开发验证包时使用 `-PverificationApp`，它不替换日常应用。
 
 ## 测试
 
@@ -105,7 +105,7 @@ python tools/sync_test_server.py --port 18765 --root .verification/dav
 ./gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest -PverificationApp --offline
 
 # 3) 安装并运行
-adb install -r -t app/build/outputs/apk/debug/the_cutest_girl_v5.0.3_debug.apk
+adb install -r -t app/build/outputs/apk/debug/the_cutest_girl_v5.0.4_debug.apk
 adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb shell am instrument -w -r com.thecutestgirl.app.verification.test/com.thecutestgirl.app.sync.SyncRegressionRunner
 ```
