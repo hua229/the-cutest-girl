@@ -228,11 +228,11 @@ fun FloatingTopBar(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            IconButton(onClick = onOpenSettings, colors = settingsColors, modifier = Modifier.size(48.dp)) {
-                Icon(painterResource(R.drawable.ic_home_top_settings), "设置", modifier = Modifier.size(28.dp))
-            }
             IconButton(onClick = onAdd, colors = addColors, modifier = Modifier.size(48.dp)) {
                 Icon(painterResource(R.drawable.ic_home_top_add), "新增记录", modifier = Modifier.size(26.dp))
+            }
+            IconButton(onClick = onOpenSettings, colors = settingsColors, modifier = Modifier.size(48.dp)) {
+                Icon(painterResource(R.drawable.ic_home_top_settings), "设置", modifier = Modifier.size(28.dp))
             }
         }
 

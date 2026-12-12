@@ -42,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -70,6 +71,8 @@ import com.thecutestgirl.app.sync.SyncPhase
 import com.thecutestgirl.app.sync.SyncStatusStore
 import com.thecutestgirl.app.ui.components.AddRecordSheet
 import com.thecutestgirl.app.ui.components.DateNavRow
+import com.thecutestgirl.app.ui.components.DayContent
+import com.thecutestgirl.app.ui.components.dayRecords
 import com.thecutestgirl.app.ui.components.FloatingTopBar
 import com.thecutestgirl.app.ui.components.SheetDateRow
 import com.thecutestgirl.app.ui.components.SheetPhotoPicker
@@ -130,21 +133,14 @@ fun MealScreen(
     onOpenSettings: () -> Unit = {}
 ) {
     val vm: MealViewModel = viewModel()
-    // 只在**首次**组合时按通知日期定位一次。
-    // 用 rememberSaveable 记住「已经跳过了」：切走再切回来时 NavHost 会重建这个 composable，
-    // 没有这个守卫的话每次回来都会被拽回通知里那天，用户手动翻的日期就白翻了。
-    // 同 OutfitScreen：存日期而不是布尔，第二条通知才跳得动
-    var jumpedDate by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(initialDate) {
-        val target = initialDate?.toString() ?: return@LaunchedEffect
-        if (jumpedDate != target) {
+        if (initialDate != null) {
             vm.setDate(initialDate)
-            jumpedDate = target
             onInitialTargetConsumed()
         }
     }
     val date by vm.date.collectAsStateWithLifecycle()
-    val meals by vm.meals.collectAsStateWithLifecycle()
+    val meals = dayRecords(date, vm::mealsOn)
     val context = LocalContext.current
     val myDeviceId = SettingsStore.deviceId(context)
     // 上次同步失败时，照片占位显示「同步不了」而不是「还在路上」
@@ -166,9 +162,9 @@ fun MealScreen(
     }
 
     // 滚动状态仅决定标题是否可点击回顶。
-    val listState = rememberLazyListState()
+    val listState = key(date) { rememberLazyListState() }
     val topBarScope = rememberCoroutineScope()
-    val scrolled by remember {
+    val scrolled by remember(listState) {
         derivedStateOf {
             listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 16
         }
@@ -197,32 +193,34 @@ fun MealScreen(
                 .fillMaxSize()
                 .haze(topBarHazeState)
         ) {
-            LazyColumn(
-                state = listState,
-                contentPadding = PaddingValues(
-                    start = 20.dp,
-                    end = 20.dp,
-                    // 顶部让出实测顶栏高度，首餐卡片不会藏在顶栏底下
-                    top = topArea,
-                    // 底部留出玻璃导航栏的高度，内容能滚到玻璃底下而不被永久遮住
-                    bottom = LocalAppBottomInset.current + 16.dp
-                ),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                items(3) { mealType ->
-                    val (mine, theirs) = meals.filter { it.mealType == mealType }
-                        .partition { isRecordUploader(it.origin, myDeviceId) }
-                    MealSection(
-                        mealType = mealType,
-                        mine = mine,
-                        theirs = theirs,
-                        syncFailed = syncFailed,
-                        onRetry = retrySync,
-                        onAddMine = { openAddSheet(mealType) },
-                        onOpenRecord = { record -> onOpenMeal(date, mealType, record.id) },
-                        onViewPhoto = { name -> viewerPhoto = name }
-                    )
+            DayContent(date, meals) { records ->
+                LazyColumn(
+                    state = listState,
+                    contentPadding = PaddingValues(
+                        start = 20.dp,
+                        end = 20.dp,
+                        // 顶部让出实测顶栏高度，首餐卡片不会藏在顶栏底下
+                        top = topArea,
+                        // 底部留出玻璃导航栏的高度，内容能滚到玻璃底下而不被永久遮住
+                        bottom = LocalAppBottomInset.current + 16.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    items(3) { mealType ->
+                        val (mine, theirs) = records.filter { it.mealType == mealType }
+                            .partition { isRecordUploader(it.origin, myDeviceId) }
+                        MealSection(
+                            mealType = mealType,
+                            mine = mine,
+                            theirs = theirs,
+                            syncFailed = syncFailed,
+                            onRetry = retrySync,
+                            onAddMine = { openAddSheet(mealType) },
+                            onOpenRecord = { record -> onOpenMeal(date, mealType, record.id) },
+                            onViewPhoto = { name -> viewerPhoto = name }
+                        )
+                    }
                 }
             }
         }
@@ -241,11 +239,11 @@ fun MealScreen(
                 topBarScope.launch { listState.animateScrollToItem(0) }
             }) else null
         ) {
-            DateNavRow(date = date, onDateChange = vm::setDate)
+            DateNavRow(date, vm::setDate, vm::recordedDates)
         }
     }
 
-    if (showMealTypePicker) {
+    if (showMealTypePicker && meals != null) {
         val scheme = MaterialTheme.colorScheme
         val palette = appPalette
         ModalBottomSheet(

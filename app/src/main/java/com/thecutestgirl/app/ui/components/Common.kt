@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.layout.Layout
 import android.content.ActivityNotFoundException
 import android.content.Context
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -80,11 +82,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -114,12 +119,14 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.YearMonth
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
@@ -295,19 +302,18 @@ fun PartnerMark(name: String, modifier: Modifier = Modifier) {
 fun DateNavRow(
     date: LocalDate,
     onDateChange: (LocalDate) -> Unit,
+    recordedDates: (YearMonth) -> Flow<List<String>>,
     modifier: Modifier = Modifier
 ) {
     val today = rememberToday()
-    var pickerOpen by rememberSaveable { mutableStateOf(false) }
-    if (pickerOpen) {
-        AppDatePickerDialog(
-            initial = date,
-            onPick = { pickerOpen = false; onDateChange(it) },
-            onDismiss = { pickerOpen = false }
-        )
-    }
+    var pickerOpen by remember { mutableStateOf(false) }
+    var anchor by remember { mutableStateOf(Rect.Zero) }
+    val arrowAngle by animateFloatAsState(
+        if (pickerOpen) 180f else 0f, tween(200), label = "dateChevron"
+    )
     Row(
-        modifier = modifier.fillMaxWidth().heightIn(min = 48.dp),
+        modifier = modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .onGloballyPositioned { anchor = it.boundsInWindow() },
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(onClick = { onDateChange(date.minusDays(1)) }, modifier = Modifier.size(48.dp)) {
@@ -346,7 +352,7 @@ fun DateNavRow(
                         softWrap = false
                     )
                     ArtworkIcon(Icons.Outlined.ExpandMore, null, tint = GlassSecondary,
-                        modifier = Modifier.size(arrowSize))
+                        modifier = Modifier.size(arrowSize).graphicsLayer { rotationZ = arrowAngle })
                 }
                 Box(
                     modifier = Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp)
@@ -370,10 +376,19 @@ fun DateNavRow(
         IconButton(onClick = { onDateChange(date.plusDays(1)) }, modifier = Modifier.size(48.dp)) {
             ArtworkIcon(Icons.Outlined.ChevronRight, "后一天", tint = TextPrimary, modifier = Modifier.size(22.dp))
         }
+        HomeCalendarPopup(
+            expanded = pickerOpen,
+            anchor = anchor,
+            date = date,
+            today = today,
+            recordedDates = recordedDates,
+            onSelect = { pickerOpen = false; onDateChange(it) },
+            onDismiss = { pickerOpen = false }
+        )
     }
 }
 
-// ---------- 日历选日期弹窗 ----------
+// ---------- 新增和编辑页面沿用原日期弹窗 ----------
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppDatePickerDialog(

@@ -24,7 +24,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -37,87 +36,19 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.util.UUID
 
-/** 某一天的穿搭聚合：日期 + 这一天的全部照片记录（新的在前） */
-data class OutfitDayGroup(
-    val date: LocalDate,
-    val records: List<OutfitRecord>
-)
-
-/**
- * 穿搭列表页：按月确定浏览范围，列表内**按天聚合**展示；
- * 另外维护一个「当前选中日期」，作为「记穿搭」上传入口的目标日期。
- */
+/** 主页仅保留选中的日期。日历翻月只订阅有记录的日期，不改变主页。 */
 class OutfitViewModel(app: Application) : AndroidViewModel(app) {
     private val dao = AppDatabase.getInstance(app).outfitDao()
-
-    private val _month = MutableStateFlow(YearMonth.now())
-    val month: StateFlow<YearMonth> = _month.asStateFlow()
-
-    /** 当前选中日期：上传入口把它带到上传页，照片统一归到这一天 */
     private val _selectedDate = MutableStateFlow(LocalDate.now())
-    val selectedDate: StateFlow<LocalDate> = _selectedDate.asStateFlow()
+    val selectedDate = _selectedDate.asStateFlow()
 
-    @OptIn(ExperimentalCoroutinesApi::class)
-    val outfits = _month
-        .flatMapLatest { month -> dao.observeByMonth(month.toString()) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
-    /** 当月记录按日期分组：日期新的在前，同一天内按创建时间新的在前 */
-    val dayGroups: StateFlow<List<OutfitDayGroup>> = outfits
-        .map { list ->
-            list.groupBy { it.date }
-                // 日期非法的记录（云端脏数据）跳过分组，不能让它把整页崩在 LocalDate.parse 上
-                .mapNotNull { (date, records) ->
-                    parseRecordDate(date)?.let { parsed ->
-                        OutfitDayGroup(
-                            date = parsed,
-                            records = records.sortedByDescending { it.createdAt }
-                        )
-                    }
-                }
-                .sortedByDescending { it.date }
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
-    /** 哪些日期已经有照片（日期条上的小圆点用它） */
-    val daysWithPhotos: StateFlow<Set<LocalDate>> = dayGroups
-        .map { groups -> groups.map { it.date }.toSet() }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
-
-    fun previousMonth() = applyMonth(_month.value.minusMonths(1))
-
-    fun nextMonth() = applyMonth(_month.value.plusMonths(1))
-
-    /** 月份弹窗选完直接跳到指定年月，省掉连点箭头 */
-    fun setMonth(year: Int, month: Int) = applyMonth(YearMonth.of(year, month))
-
-    /** 「回到本月」 */
-    fun toCurrentMonth() = applyMonth(YearMonth.now())
-
-    /** 日期条 / 分组头点选某一天 */
     fun setDate(date: LocalDate) {
         _selectedDate.value = date
     }
 
-    /**
-     * 从通知点进来时跳到某一天：**月份和选中日期一起改**。
-     *
-     * 只调 [setDate] 是不够的：列表按月订阅（`observeByMonth`），月份没变的话，
-     * 十月的记录根本不在查询结果里，页面停在当月、选中日期也画不出来，
-     * 用户点完通知看到的还是「今天」。这条路径必须两个状态一起落。
-     */
-    fun jumpToDate(date: LocalDate) {
-        _month.value = YearMonth.from(date)
-        _selectedDate.value = date
-    }
+    fun outfitsOn(date: LocalDate) = dao.observeByDate(date.toString())
 
-    private fun applyMonth(target: YearMonth) {
-        _month.value = target
-        // 选中日期要落回这个月：今天在当月就用今天，否则用该月 1 号，避免上传页拿到月份外的日期
-        if (YearMonth.from(_selectedDate.value) != target) {
-            _selectedDate.value = if (YearMonth.now() == target) LocalDate.now() else target.atDay(1)
-        }
-    }
+    fun recordedDates(month: YearMonth) = dao.observeRecordedDates(month.toString())
 }
 
 /** 添加 / 编辑单条穿搭（点列表里某张照片进来） */

@@ -16,13 +16,9 @@ import com.thecutestgirl.app.sync.SyncManager
 import com.thecutestgirl.app.ui.EditRecordBaseline
 import com.thecutestgirl.app.ui.EditRecordState
 import com.thecutestgirl.app.ui.isRecordUploader
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -31,6 +27,7 @@ import com.thecutestgirl.app.ui.savedInt
 import com.thecutestgirl.app.ui.savedNullableString
 import com.thecutestgirl.app.ui.savedString
 import java.time.LocalDate
+import java.time.YearMonth
 import java.util.UUID
 
 /** 饮食页：按天查看三餐 */
@@ -40,21 +37,12 @@ class MealViewModel(app: Application) : AndroidViewModel(app) {
     private val _date = MutableStateFlow(LocalDate.now())
     val date: StateFlow<LocalDate> = _date.asStateFlow()
 
-    @OptIn(ExperimentalCoroutinesApi::class)
-    val meals = _date
-        .flatMapLatest { day -> dao.observeByDate(day.toString()) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    fun mealsOn(date: LocalDate) = dao.observeByDate(date.toString())
+
+    fun recordedDates(month: YearMonth) = dao.observeRecordedDates(month.toString())
 
     fun setDate(date: LocalDate) {
         _date.value = date
-    }
-
-    fun previousDay() {
-        _date.value = _date.value.minusDays(1)
-    }
-
-    fun nextDay() {
-        _date.value = _date.value.plusDays(1)
     }
 }
 

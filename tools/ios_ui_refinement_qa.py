@@ -1,4 +1,4 @@
-"""Refinement and rich-content UI checks for emulator-5556's disposable APK.
+"""Refinement and rich-content UI checks for the disposable APK on test emulators.
 
 Run after ios_ui_fixture.py --seed and after installing the current APK:
     python tools/ios_ui_refinement_qa.py --checks entrypoints fields meals
@@ -14,7 +14,7 @@ no ADB side effects; --help is also offline.
 from __future__ import annotations
 
 import argparse
-from collections import Counter
+import calendar
 import datetime as dt
 import hashlib
 import json
@@ -30,6 +30,7 @@ from ios_ui_qa import COMPONENT, UiQa, bounds, center, png_luminance, require
 
 
 SERIAL = "emulator-5556"
+TEST_EMULATORS = (SERIAL, "emulator-5558")
 OUTPUT = Path(__file__).resolve().parents[1] / ".verification/ui-refinement/qa"
 CHECKS = ("entrypoints", "fields", "keyboard", "meals", "rich", "responsive", "permissions", "navigation", "syncstate", "dates", "mealdate")
 HOMES = (("穿搭", "outfit"), ("饮食", "meal"), ("点滴", "event"))
@@ -38,9 +39,9 @@ FORBIDDEN_VISUAL = {"我的", "还没有评论", "写点评论", "ta 的评论",
 
 
 class RefinementQa(UiQa):
-    def __init__(self, adb, output):
-        super().__init__(adb, SERIAL, output)
-        self.device = Device(adb, SERIAL)
+    def __init__(self, adb, output, serial=SERIAL):
+        super().__init__(adb, serial, output)
+        self.device = Device(adb, serial)
         self.fixture = {}
         self.fixture_hash = None
         self.fixture_day = None
@@ -61,7 +62,7 @@ class RefinementQa(UiQa):
         return rows, digest
 
     def preflight(self):
-        require(self.serial == SERIAL and PACKAGE == "com.thecutestgirl.app.verification.iosui",
+        require(self.serial in TEST_EMULATORS and PACKAGE == "com.thecutestgirl.app.verification.iosui",
                 "Only the fixed disposable emulator/package is allowed")
         require(self.shell("getprop", "ro.kernel.qemu") == "1", "Target is not an emulator")
         self.device.assert_no_cloud()
@@ -158,6 +159,11 @@ class RefinementQa(UiQa):
             "actions": {label: bounds(named(label, action=True)) for label in ("设置", "新增记录")},
             "date_controls": {},
         }
+        add, settings = (geometry["actions"][key] for key in ("新增记录", "设置"))
+        minimum = round(48 * self.original["density"] / 160) - 1
+        require(add[2] <= settings[0] and add[1] == settings[1], "Expected add to the left of settings")
+        require(all(r[2] - r[0] >= minimum and r[3] - r[1] >= minimum for r in (add, settings)),
+                "Header action target below 48dp")
         controls = geometry["date_controls"]
         if name in ("穿搭", "饮食"):
             day = next((text for text in self.texts(root) if re.fullmatch(r"\d+月\d+日 周[一二三四五六日]", text)), None)
@@ -166,7 +172,6 @@ class RefinementQa(UiQa):
             for item in ("前一天", day, shortcut, "后一天"):
                 controls[item] = bounds(named(item, action=item != "今天"))
             row = list(controls.values())
-            minimum = round(48 * self.original["density"] / 160) - 1
             for item, (left, top, right, bottom) in controls.items():
                 if item != "今天":
                     require(right - left >= minimum and bottom - top >= minimum, "Small hit area: " + item)
@@ -336,7 +341,8 @@ class RefinementQa(UiQa):
     def test_entrypoint(self, name):
         self.normal("light")
         self.fixture_home(name)
-        for label in ("设置", "新增记录"):
+        actions = self.header_geometry(name)["actions"]
+        for label in ("新增记录", "设置"):
             node = self.control(label)
             require(node.get("clickable") == "true" and node.get("enabled") == "true",
                     "Header action is not accessible: " + label)
@@ -349,7 +355,7 @@ class RefinementQa(UiQa):
         self.expect(present=(("记录饮食", "早餐", "午餐", "晚餐") if name == "饮食" else
                              (("记穿搭", "保存") if name == "穿搭" else ("记一条点滴", "保存"))))
         self.assert_clean_copy()
-        return {"home": name, "stable_actions": ["设置", "新增记录"]}
+        return {"home": name, "action_bounds": actions}
 
     def test_fields(self, kind):
         self.normal("light")
@@ -610,22 +616,17 @@ class RefinementQa(UiQa):
 
     def test_top_return(self):
         self.normal("light")
-        dates = [dt.date.fromisoformat(row["date"]) for row in self.fixture["outfits"]]
-        month, _ = Counter(day.replace(day=1) for day in dates).most_common(1)[0]
-        first_day = max(day for day in dates if day.replace(day=1) == month)
-        self.notify("outfit", first_day)
-        first_label = f"{first_day.month}月{first_day.day}日 星期" + "一二三四五六日"[first_day.weekday()]
+        self.notify("outfit", self.fixture_day)
 
         def visible_group():
             root, _ = self.dump()
-            view = self.fixed_content_viewport(root, "穿搭", "outfit-first-date-group")
-            return [bounds(node) for node in root.iter("node") if node.get("text") == first_label and
-                    view[0] <= bounds(node)[0] < bounds(node)[2] <= view[2] and
-                    view[1] <= bounds(node)[1] < bounds(node)[3] <= view[3]]
+            view = self.fixed_content_viewport(root, "穿搭", "outfit-photos")
+            return [bounds(n) for n in root.iter("node") if n.get("content-desc") == "穿搭照片"
+                    and view[1] <= bounds(n)[1] < bounds(n)[3] <= view[3]]
 
         before = self.header_geometry("穿搭")
         first_bounds = visible_group()
-        require(first_bounds, "The first outfit date group is not initially visible")
+        require(first_bounds, "The first outfit photos is not initially visible")
         self.snapshot("outfit-fixed-header-before-scroll")
         self.scroll_up()
         self.scroll_up()
@@ -635,7 +636,7 @@ class RefinementQa(UiQa):
         require(before["title"] == after["title"] and before["actions"] == after["actions"] and
                 before["date_controls"] == after["date_controls"], "Outfit header geometry changed after scrolling")
         require(after["title_action_bounds"] is not None, "Scrolled title has no return-to-top action")
-        require(visible_group() != first_bounds, "The list did not move away from its first date group")
+        require(visible_group() != first_bounds, "The list did not move away from its first photo row")
         self.snapshot("outfit-fixed-header-after-scroll")
         self.tap("穿搭", bottom=False)
         deadline, restored = time.monotonic() + 8, []
@@ -644,9 +645,9 @@ class RefinementQa(UiQa):
             if restored == first_bounds:
                 break
             time.sleep(0.2)
-        require(restored == first_bounds, "Title tap did not return the first date group to its original position")
+        require(restored == first_bounds, "Title tap did not return the first photo row to its original position")
         return {"fixed_header": before, "date_row_always_visible": True,
-                "first_date_group": first_label, "first_group_bounds": first_bounds, "title_returned_to_top": True}
+                "first_photo_bounds": first_bounds, "title_returned_to_top": True}
 
     def test_notification(self):
         self.normal("light")
@@ -666,52 +667,151 @@ class RefinementQa(UiQa):
     def day_label(day):
         return f"{day.month}月{day.day}日 周" + "一二三四五六日"[day.weekday()]
 
+    def calendar_cells(self, name, month):
+        first = month.replace(day=1)
+        title = f"{first.year}年{first.month}月"
+        tree = self.expect(present=(title, "上个月", "下个月", *"一二三四五六日"), absent=("确定", "取消"))
+        cells, marked = {}, set()
+        for node in tree.iter("node"):
+            desc = node.get("content-desc", "")
+            match = re.fullmatch(r"(\d+)年(\d+)月(\d+)日(，今天)?(，有记录)?", desc)
+            if match:
+                day = dt.date(*map(int, match.group(1, 2, 3)))
+                cells[day] = node
+                if match.group(5):
+                    marked.add(day)
+        expected = {first.replace(day=n) for n in range(1, calendar.monthrange(first.year, first.month)[1] + 1)}
+        require(set(cells) == expected, f"Wrong or clipped day cells for {title}")
+        table = "outfits" if name == "穿搭" else "meals"
+        recorded = {dt.date.fromisoformat(row["date"]) for row in self.fixture[table]}
+        require(marked == expected & recorded, "Calendar marks differ from records: " + repr(marked))
+        width, height = self.size()
+        for day, node in cells.items():
+            left, top, right, bottom = bounds(node)
+            require(0 < left < right < width and self.header_bottom < top < bottom < height,
+                    f"Day outside popup below the date row: {day}")
+        return cells
+
     def test_home_dates(self, name):
         self.normal("light")
         self.fixture_home(name)
         day = self.fixture_day
         label = self.day_label
         today = dt.date.fromisoformat(self.shell("date", "+%F").strip())
-        # The outfit query is monthly; a meal query should return no records tomorrow.
-        following = day + dt.timedelta(days=1)
+        code = dict(HOMES)[name]
+        outfit = name == "穿搭"
+        photo = "穿搭照片" if outfit else "餐食照片"
+        empty = ("当天暂无穿搭", "＋ 记穿搭") if outfit else ("记早餐", "记午餐", "记晚餐")
+        yesterday, following = day - dt.timedelta(days=1), day + dt.timedelta(days=1)
+        before = self.header_geometry(name)
+        self.header_bottom = before["bottom"]
+        self.snapshot(code + "-today")
         self.tap("后一天")
-        empty = ("记早餐", "记午餐", "记晚餐") if name == "饮食" else ()
-        self.expect(present=(label(following), *empty))
+        self.expect(present=(label(following), *empty), absent=(photo,))
+        self.snapshot(code + "-empty")
+        if outfit:
+            self.tap("＋ 记穿搭")
+            self.expect(present=("记穿搭", "归到", label(following).replace(" 周", " 星期")),
+                        absent=("管理照片（6）",))
+            self.back()
         self.tap("前一天")
-        self.expect(present=(label(day), "餐食照片" if name == "饮食" else "穿搭照片"))
-        before = self.header_geometry(name)["date_controls"]
+        tree = self.expect(present=(label(day), photo), absent=empty)
+        if outfit:
+            require(sum(n.get("content-desc") == photo for n in tree.iter("node")) > 1,
+                    "The multiple-photo day shows only one photo")
+        self.tap("前一天")
+        if outfit:
+            tree = self.expect(present=(label(yesterday), photo))
+            photos = [n for n in tree.iter("node") if n.get("content-desc") == photo]
+            require(len(photos) == 1, "Other days' photos leaked into the single-photo day")
+            self.snapshot("outfit-single")
+            self.tap_node(photos[0])
+            self.expect(present=("编辑穿搭", "返回"))
+            self.content_leaf("穿搭样例 1。", contains=True, scroll=True)
+            self.back()
+        else:
+            self.expect(present=(label(yesterday), *empty), absent=(photo,))
+        self.tap("后一天")
+        self.expect(present=(label(day), photo))
         self.tap(label(day))
-        tree = self.expect(present=("确定", "取消"))
-        self.snapshot("outfit-calendar" if name == "穿搭" else "meal-calendar")
-        # Select a real day cell in the current calendar (English or Chinese system locale).
-        pick = next(day.replace(day=n) for n in (1, 2, 3) if day.replace(day=n) not in (day, today))
-        english = f"{pick.strftime('%B')} {pick.day}, {pick.year}"
-        chinese = f"{pick.year}年{pick.month}月{pick.day}日"
-        cell = next((node for node in tree.iter("node") if any(
-            english in value or chinese in value for value in (node.get("text", ""), node.get("content-desc", ""))
-        )), None)
-        require(cell is not None, "Calendar has no matching day cell")
-        self.tap_node(cell)
-        self.tap("确定")
-        self.expect(present=(label(pick), "回到今天", *empty))
-        after = self.header_geometry(name)["date_controls"]
-        require(before["前一天"] == after["前一天"] and before["后一天"] == after["后一天"],
-                "Date controls moved when the shortcut changed")
-        if name == "穿搭" and pick.day == 1:
-            self.tap("前一天")
-            previous = pick - dt.timedelta(days=1)
-            month_rows = [row for row in self.fixture["outfits"] if row["date"].startswith(previous.strftime("%Y-%m"))]
-            self.expect(present=(label(previous), "穿搭照片" if month_rows else "暂无穿搭"))
-            self.tap("后一天")
-            self.expect(present=(label(pick), "穿搭照片"))
+        self.calendar_cells(name, day)
+        self.snapshot(code + "-calendar")
+        self.tap("上个月")
+        previous = day.replace(day=1) - dt.timedelta(days=1)
+        cells = self.calendar_cells(name, previous)
+        self.snapshot(code + "-previous-month")
+        picked = previous - dt.timedelta(days=1)
+        if picked == today:
+            picked -= dt.timedelta(days=1)
+        self.tap_node(cells[picked])
+        tree = self.expect(present=(label(picked), "回到今天"), absent=(photo, "上个月", "下个月"))
+        if outfit and picked == previous - dt.timedelta(days=1):
+            require(self.has_label(tree, "照片未同步"), "Cross-month missing-photo record not found")
+        else:
+            require(all(self.has_label(tree, text) for text in empty), "Empty day not rendered")
+        after = self.header_geometry(name, tree)["date_controls"]
+        for arrow in ("前一天", "后一天"):
+            require(before["date_controls"][arrow] == after[arrow], "Date arrows moved between days")
         self.tap("回到今天")
         self.expect(present=(label(today), "今天"), absent=("回到今天",))
         self.tap(label(today))
-        self.expect(present=("确定", "取消"))
-        self.tap("取消")
-        self.expect(present=(label(today),))
-        return {"previous_next_day": True, "calendar_pick": str(pick), "returned_date": str(today),
-                "today_controls": self.header_geometry(name)["date_controls"], "other_date_controls": after}
+        self.tap(f"{today.year}年{today.month}月")
+        self.expect(present=("选择年份", f"{today.year + 1}年"))
+        self.snapshot(code + "-years")
+        self.tap(f"{today.year + 1}年")
+        self.calendar_cells(name, today.replace(day=1, year=today.year + 1))
+        self.back()
+        self.expect(present=(label(today), "今天"), absent=("上个月",))
+        self.tap(label(today))
+        self.tap("下个月")
+        self.calendar_cells(name, (today.replace(day=28) + dt.timedelta(days=4)).replace(day=1))
+        self.shell("input", "tap", self.size()[0] // 2, self.header_bottom // 2)
+        self.expect(present=(label(today), "今天", "设置"), absent=("上个月",))
+        return {"previous_next_day": True, "calendar_pick": str(picked), "returned_date": str(today),
+                "markers_match_rows": True, "back_and_outside_cancel": True,
+                "date_controls": before["date_controls"], "other_date_controls": after}
+
+    def test_narrow_calendar(self):
+        display = self.narrow_large_font()
+        self.restart()
+        day = self.fixture_day
+        rectangles = []
+        for name in ("穿搭", "饮食"):
+            code = dict(HOMES)[name]
+            self.notify(code, day)
+            self.tap("前一天")
+            yesterday = day - dt.timedelta(days=1)
+            tree = self.expect(present=(self.day_label(yesterday),))
+            geometry = self.header_geometry(name, tree)
+            self.header_bottom = geometry["bottom"]
+            rectangles.append(geometry["date_controls"])
+            self.tap(self.day_label(yesterday))
+            cells = self.calendar_cells(name, yesterday)
+            self.snapshot("narrow-" + code + "-calendar")
+            self.tap_node(cells[yesterday.replace(day=1)])
+            self.expect(present=(self.day_label(yesterday.replace(day=1)),), absent=("上个月",))
+        require(rectangles[0] == rectangles[1], "Narrow date rows differ")
+        return display
+
+    def test_photo_management(self):
+        self.normal("light")
+        self.fixture_home("穿搭")
+        self.tap("新增记录")
+        self.tap("管理照片（6）", scroll=True)
+        self.expect(present=("照片管理", "返回"))
+        self.snapshot("outfit-photo-management")
+        self.back()
+        self.tap("前一天")
+        self.tap("新增记录")
+        self.expect(present=("记穿搭", "管理照片（1）"), absent=("管理照片（6）",))
+        self.back()
+        self.tap("饮食", bottom=True)
+        today = dt.date.fromisoformat(self.shell("date", "+%F").strip())
+        self.expect(present=(self.day_label(today),))
+        self.tap("后一天")
+        self.tap("穿搭", bottom=True)
+        self.expect(present=(self.day_label(self.fixture_day - dt.timedelta(days=1)), "穿搭照片"))
+        return {"photo_counts": [6, 1], "independent_dates": True}
 
     def test_outfit_dates(self):
         return self.test_home_dates("穿搭")
@@ -753,6 +853,9 @@ class RefinementQa(UiQa):
                 self.check("outfit-previous-next-and-date-picker", self.test_outfit_dates)
             if "dates" in groups or "mealdate" in groups:
                 self.check("meal-previous-next-and-date-picker", self.test_meal_dates)
+            if "dates" in groups:
+                self.check("outfit-management-and-independent-dates", self.test_photo_management)
+                self.check("narrow-calendar", self.test_narrow_calendar)
         except KeyboardInterrupt:
             self.report["fatal_error"] = "Interrupted; restoring display settings and app appearance"
         except Exception as error:
@@ -786,10 +889,11 @@ class RefinementQa(UiQa):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--adb", default=shutil.which("adb") or "E:/appdate/Android/Sdk/platform-tools/adb.exe")
+    parser.add_argument("--serial", choices=TEST_EMULATORS, default=SERIAL)
     parser.add_argument("--output", type=Path, default=OUTPUT)
     parser.add_argument("--checks", nargs="+", choices=CHECKS, default=list(CHECKS))
     args = parser.parse_args(argv)
-    return RefinementQa(args.adb, args.output).run_checks(args.checks)
+    return RefinementQa(args.adb, args.output, args.serial).run_checks(args.checks)
 
 
 if __name__ == "__main__":

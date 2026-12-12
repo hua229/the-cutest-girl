@@ -1,6 +1,6 @@
 # 架构说明（the cutest girl）
 
-> 当前版本 5.0.5（versionCode 51），更新于 2026-12-12。构建、签名核验与测试结果见[本版验收](../deliverables/release-v5.0.5/validation.md)。
+> 当前版本 5.0.6（versionCode 52），更新于 2026-12-12。构建、签名核验与测试结果见[本版验收](../deliverables/release-v5.0.6/validation.md)。
 
 ## 1. 总览
 
@@ -13,7 +13,7 @@
 - Coil 2.7（照片）
 - Haze 1.1.1（共享标题栏、日期栏及悬浮底部导航栏的背景模糊）
 
-5.0.5 调整共享导航、单行日期栏和饮食餐卡。Room、ZIP 备份恢复和 WebDAV 同步沿用原有实现。
+5.0.6 调整顶栏操作顺序、穿搭筛选和两页主页日历。Room 增加只读查询，数据库仍为 v6，备份格式和 WebDAV 同步协议保持不变。
 
 包结构：
 
@@ -125,7 +125,8 @@ SharedPreferences 按「能不能进备份」拆文件：
 - 五个设置模块：`settings/profile`、`settings/appearance`、`settings/sync`、`settings/backup`、`settings/battery`，各有独立页面和返回栈；`SettingsModule` 只提供 `key/title/icon` 与派生路由。
 - 主题：`ThemeStore.mode` 暴露 SYSTEM/LIGHT/DARK 三档 `StateFlow`，默认跟随系统；Material `ColorScheme` 管理业务色与表面，`AppPalette` 提供发丝线与遮罩等颜色。浮动导航共用 `glassMaterial`，无模糊时由 Haze 的 `fallbackTint` 兜底。`MainActivity` 稳定保留根导航、处理 `uiMode` 并更新系统栏及窗口底色。手动主题与系统相反时，OS 启动首帧仍可能使用系统色。
 - 主页使用 `FloatingTopBar` 与 `LazyColumn`。列表为顶部 Haze 提供采样源，页头通过 `onSizeChanged` 测量留白。三个主页均保留设置、新增与点击标题回到顶部。
-- 穿搭和饮食共用单行 `DateNavRow` 和 `AppDatePickerDialog`。穿搭通过 `jumpToDate` 切换选中日与查询月份，记录按天分组。饮食通过 `setDate` 切换当天三餐。各自的 ViewModel 持有日期状态。
+- 穿搭和饮食各自的 ViewModel 持有选中日期。两页的 `dayRecords` 根据日期订阅各自 DAO 的 `observeByDate`。切日会重建列表状态，丢弃旧日数据。查询返回前不展示空状态。穿搭新增抽屉的管理数量由 `OutfitUploadViewModel.existing` 按归属日期计算。
+- 主页单行 `DateNavRow` 锚定 `HomeCalendarPopup`。打开后只为可见月份订阅 `observeRecordedDates`，通过 `SELECT DISTINCT date` 读取本页有记录的日期。浏览月份和年份只影响浮窗，选日才写回主页。新增、编辑仍用原 `AppDatePickerDialog`。
 - 底栏保留原色图案、点按切换、长按拖动、触觉和弹簧动效。淡粉滑块仅衬托图案。独立的触控层保留原高度，各页用 `LocalAppBottomInset` 为末项让位。
 - 图标与字体：`ArtworkIcon` 统一映射 13 套磨砂素材（包括 `Add`），未覆盖符号回退原生图标；原图与来源清单见 `output/imagegen/ios-icons/`，实际模型 ID 未暴露。全部文字使用 `FontFamily.Default` 跟随系统。
 - 新增记录：统一 `AddRecordSheet`（按 IME 后可用区域计算约 86%、最大 720dp，内容可滚动、保存区固定、离开放弃确认）；编辑已有记录走全屏页。`SheetTextField` 与 `PlainField` 复用 `RecordTextField`，常驻字段名与 `BasicTextField.contentDescription` 保持一致；设置字段同样保留命名和至少 48dp 热区。
@@ -137,7 +138,7 @@ SharedPreferences 按「能不能进备份」拆文件：
 - 不引入 Hilt/Koin、Retrofit、新 UI 库；新增依赖需用户同意
 - 不改同步协议/字段语义/墓碑规则，除非有迁移与回归
 - 所有文案中文、无 emoji 当功能图标；品牌方向见 `docs/design-system.md`
-- 改动同步/删除/解析后必须跑当前 33 项设备回归（含备份恢复）
+- 改动同步/删除/解析后必须跑当前 36 项设备回归（含备份恢复）
 
 ## 6. 验证命令
 
@@ -147,14 +148,14 @@ SharedPreferences 按「能不能进备份」拆文件：
 
 python tools/sync_test_server.py --port 18765 --root .verification/dav
 ./gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest -PverificationApp --offline
-adb install -r -t app/build/outputs/apk/debug/the_cutest_girl_v5.0.5_debug.apk
+adb install -r -t app/build/outputs/apk/debug/the_cutest_girl_v5.0.6_debug.apk
 adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb shell am instrument -w -r com.thecutestgirl.app.verification.test/com.thecutestgirl.app.sync.SyncRegressionRunner
 ```
 
 跑完回归后必须用不带 `-PverificationApp` 的命令重新出正式包。
 
-普通 debug 文件名随 `versionName` 和变体生成。5.0.5（51）沿用 4.3.1 固定签名，证书 SHA-256 为 `b57546d5a5d3b7e4f395bded269c37ecb34cd7bc22cd9676d573588446221547`。
+普通 debug 文件名随 `versionName` 和变体生成。5.0.6（52）沿用 4.3.1 固定签名，证书 SHA-256 为 `b57546d5a5d3b7e4f395bded269c37ecb34cd7bc22cd9676d573588446221547`。
 
 历史版本 5.0.0 已完成 Kotlin / AndroidTest 编译、19 项 JVM 单测、lint（0 错误 / 6 警告 / 2 信息）与独立 `.verification` 模拟器完整设备同步/备份回归 33 / 33，测试后重建正常包并通过 apksigner v2 及固定证书校验。交付产物为 `deliverables/the_cutest_girl_v5.0.0.apk`，证据见 `deliverables/release-v5.0.0.json`。
 

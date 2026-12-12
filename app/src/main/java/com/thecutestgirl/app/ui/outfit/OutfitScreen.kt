@@ -5,7 +5,6 @@ import androidx.compose.material3.AlertDialog
 import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -28,18 +27,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.Checkroom
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.ExperimentalMaterial3Api
 import com.thecutestgirl.app.ui.components.ArtworkIcon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -67,6 +65,8 @@ import com.thecutestgirl.app.ui.components.AddRecordSheet
 import com.thecutestgirl.app.ui.components.MatchDialogSystemBars
 import com.thecutestgirl.app.ui.components.AppDatePickerDialog
 import com.thecutestgirl.app.ui.components.DateNavRow
+import com.thecutestgirl.app.ui.components.DayContent
+import com.thecutestgirl.app.ui.components.dayRecords
 import com.thecutestgirl.app.ui.components.EmptyHint
 import com.thecutestgirl.app.ui.components.FloatingTopBar
 import com.thecutestgirl.app.ui.components.LocalAppBottomInset
@@ -80,13 +80,12 @@ import com.thecutestgirl.app.ui.components.solidCard
 import com.thecutestgirl.app.ui.components.toCnShort
 import com.thecutestgirl.app.ui.components.toWeekday
 import java.time.LocalDate
-import java.time.YearMonth
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 
-/** 穿搭仍按月查询并按天分组，日期栏决定定位及新增记录的默认日期。 */
+/** 选中日同时决定主页照片和新增抽屉的初始归属日期。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OutfitScreen(
@@ -97,24 +96,14 @@ fun OutfitScreen(
     onInitialTargetConsumed: () -> Unit = {}
 ) {
     val vm: OutfitViewModel = viewModel()
-    // 只在**首次**组合时按通知日期定位一次。
-    // 用 rememberSaveable 记住「已经跳过了」：切走再切回来时 NavHost 会重建这个 composable，
-    // 没有这个守卫的话每次回来都会被拽回通知里那天，用户手动翻的日期就白翻了。
-    // 记住「上次按哪个日期跳过」，而不是一个布尔值：App 开着的时候可能连着来第二条通知，
-    // 布尔守卫会让第二次点击毫无反应。存日期字符串就同时满足「不重复跳」和「换了日期要再跳」。
-    var jumpedDate by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(initialDate) {
-        val target = initialDate?.toString() ?: return@LaunchedEffect
-        if (jumpedDate != target) {
-            // 必须 jumpToDate 而不是 setDate：列表按月订阅，只改选中日期的话
-            // 别的月份的记录压根不在查询结果里，用户点完通知还是看到当月。
-            vm.jumpToDate(initialDate)
-            jumpedDate = target
+        if (initialDate != null) {
+            vm.setDate(initialDate)
             onInitialTargetConsumed()
         }
     }
-    val dayGroups by vm.dayGroups.collectAsStateWithLifecycle()
     val selectedDate by vm.selectedDate.collectAsStateWithLifecycle()
+    val records = dayRecords(selectedDate, vm::outfitsOn)
 
     // 上次同步失败时，照片占位显示「同步不了」而不是「还在路上」
     val context = LocalContext.current
@@ -150,23 +139,10 @@ fun OutfitScreen(
             onDismiss = { showSheetDatePicker = false }
         )
     }
-    val addDayExistingCount = dayGroups
-        .firstOrNull { it.date == addDate }?.records?.size ?: 0
 
-    val listState = rememberLazyListState()
-    // 只在操作日期栏时定位。跨月时等对应月份的 Room 列表到达，返回页面不重置滚动位置。
-    var pendingDate by remember { mutableStateOf<LocalDate?>(null) }
-    LaunchedEffect(pendingDate, dayGroups) {
-        val target = pendingDate ?: return@LaunchedEffect
-        if (dayGroups.firstOrNull()?.date?.let(YearMonth::from) != YearMonth.from(target)) {
-            return@LaunchedEffect
-        }
-        val index = dayGroups.indexOfFirst { it.date == target }
-        if (index >= 0) listState.scrollToItem(index)
-        pendingDate = null
-    }
+    val listState = key(selectedDate) { rememberLazyListState() }
     val topBarScope = rememberCoroutineScope()
-    val scrolled by remember {
+    val scrolled by remember(listState) {
         derivedStateOf {
             listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 16
         }
@@ -192,42 +168,45 @@ fun OutfitScreen(
                     .fillMaxSize()
                     .haze(topBarHazeState)
             ) {
-                if (dayGroups.isEmpty()) {
-                    EmptyHint(
-                        text = "暂无穿搭",
-                        icon = Icons.Outlined.Checkroom,
-                        modifier = Modifier.padding(top = topArea)
-                    )
-                } else {
+                DayContent(selectedDate, records) { outfits ->
                     LazyColumn(
                         state = listState,
                         contentPadding = PaddingValues(
-                            start = 20.dp,
-                            end = 20.dp,
-                            // 顶部让出实测的顶栏高度，首条内容不会藏在玻璃底下
-                            top = topArea,
-                            // 底部留出玻璃导航栏的高度，最后一张卡片能完整滚出玻璃区域
-                            bottom = LocalAppBottomInset.current + 16.dp
+                            start = 20.dp, end = 20.dp,
+                            top = topArea, bottom = LocalAppBottomInset.current + 16.dp
                         ),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        items(items = dayGroups, key = { it.date.toString() }) { group ->
-                            OutfitDaySection(
-                                // 同步合并进来的新一天淡入 + 让位，而不是整屏硬跳
-                                modifier = Modifier.animateItem(),
-                                group = group,
-                                isSelected = group.date == selectedDate,
-                                syncFailed = syncFailed,
-                                myDeviceId = myDeviceId,
-                                onSelectDay = { vm.setDate(group.date) },
-                                onAddThisDay = {
-                                    vm.setDate(group.date)
-                                    openAddSheet(group.date)
-                                },
-                                onRetry = retrySync,
-                                onOpen = onOpen
-                            )
+                        if (outfits.isEmpty()) {
+                            item {
+                                Column(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    EmptyHint(text = "当天暂无穿搭", icon = Icons.Outlined.Checkroom)
+                                    SoftCapsuleButton(onClick = { openAddSheet(selectedDate) }) {
+                                        Text("＋ 记穿搭", color = MaterialTheme.colorScheme.primary)
+                                    }
+                                }
+                            }
+                        }
+                        items(outfits.chunked(2), key = { it.first().id }) { row ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                row.forEach { record ->
+                                    key(record.id) {
+                                        OutfitThumb(
+                                            record = record,
+                                            syncFailed = syncFailed,
+                                            isPartner = record.origin.isNotBlank() && record.origin != myDeviceId,
+                                            onRetry = retrySync,
+                                            onClick = { onOpen(record.id) },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                                if (row.size == 1) Spacer(Modifier.weight(1f))
+                            }
                         }
                     }
                 }
@@ -247,17 +226,15 @@ fun OutfitScreen(
                     topBarScope.launch { listState.animateScrollToItem(0) }
                 }) else null
             ) {
-                DateNavRow(date = selectedDate, onDateChange = { day ->
-                    vm.jumpToDate(day)
-                    pendingDate = day
-                })
+                DateNavRow(selectedDate, vm::setDate, vm::recordedDates)
             }
-
         }
     }
 
     // ---------- 新增记录抽屉（半屏） ----------
     if (addVm.addSheetOpen) {
+        val existing by addVm.existing.collectAsStateWithLifecycle()
+        val addDayExistingCount = existing.count { it.date == addDate.toString() }
         val dismissSheet = {
             addVm.newPhotos.forEach { addVm.removeNew(it) }
             addVm.note = ""
@@ -345,72 +322,6 @@ fun OutfitScreen(
                 TextButton(onClick = { pendingManageDate = null }) { Text("继续编辑") }
             }
         )
-    }
-}
-
-/** 一天的分组：日期头（可选中 / 可加照片）+ 这一天的照片网格 */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun OutfitDaySection(
-    modifier: Modifier = Modifier,
-    group: OutfitDayGroup,
-    isSelected: Boolean,
-    syncFailed: Boolean,
-    myDeviceId: String,
-    onSelectDay: () -> Unit,
-    onAddThisDay: () -> Unit,
-    onRetry: () -> Unit,
-    onOpen: (String) -> Unit
-) {
-    val scheme = MaterialTheme.colorScheme
-    Column(modifier = modifier) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 8.dp, end = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .clickable(onClick = onSelectDay)
-            ) {
-                Text(
-                    "${group.date.toCnShort()} ${group.date.toWeekday()}",
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            IconButton(onClick = onAddThisDay, modifier = Modifier.size(48.dp)) {
-                ArtworkIcon(
-                    Icons.Filled.Add,
-                    contentDescription = "添加这一天的穿搭",
-                    tint = scheme.primary,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-
-        // 照片网格：两列，每格 4:5，与穿搭的视觉身份一致
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            group.records.chunked(2).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    row.forEach { record ->
-                        OutfitThumb(
-                            record = record,
-                            syncFailed = syncFailed,
-                            isPartner = record.origin.isNotBlank() && record.origin != myDeviceId,
-                            onRetry = onRetry,
-                            onClick = { onOpen(record.id) },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    if (row.size == 1) Spacer(Modifier.weight(1f))
-                }
-            }
-        }
     }
 }
 

@@ -11,9 +11,8 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface OutfitDao {
-    /** 某个月的所有穿搭，新的在前；monthPrefix 形如 "2026-10" */
-    @Query("SELECT * FROM outfits WHERE date LIKE :monthPrefix || '%' ORDER BY date DESC, createdAt DESC")
-    fun observeByMonth(monthPrefix: String): Flow<List<OutfitRecord>>
+    @Query("SELECT DISTINCT date FROM outfits WHERE date LIKE :month || '-%'")
+    fun observeRecordedDates(month: String): Flow<List<String>>
 
     /** 某一天的所有穿搭（v2.4.4 按天聚合 / 指定某天上传时用），新的在前 */
     @Query("SELECT * FROM outfits WHERE date = :date ORDER BY createdAt DESC")
@@ -82,6 +81,9 @@ interface OutfitDao {
 
 @Dao
 interface MealDao {
+    @Query("SELECT DISTINCT date FROM meals WHERE date LIKE :month || '-%'")
+    fun observeRecordedDates(month: String): Flow<List<String>>
+
     /** 某一天的三餐记录 */
     @Query("SELECT * FROM meals WHERE date = :date")
     fun observeByDate(date: String): Flow<List<MealRecord>>

@@ -214,13 +214,15 @@ def make_fixture(schema: dict, device_id: str, day: dt.date) -> tuple[dict, dict
         result.update(values)
         records[table].append(result)
 
-    # Eight distinct dates, including one deliberately unavailable photo.
-    for index in range(8):
+    # A scrollable day, a different adjacent day, and a missing photo across a month boundary.
+    yesterday = day - dt.timedelta(days=1)
+    previous_month = day.replace(day=1) - dt.timedelta(days=2)
+    for index, outfit_day in enumerate((day, yesterday, day, day, day, day, day, previous_month)):
         name = MISSING_PHOTO if index == 7 else f"iosqa_outfit_{index}.png"
         if index != 7:
             photos[name] = gradient_png(index)
         row("outfits", f"outfit-{index}", own=index % 2 == 0,
-            date=(day - dt.timedelta(days=index)).isoformat(), photoPath=name, note=long_note)
+            date=outfit_day.isoformat(), photoPath=name, note=f"穿搭样例 {index}。" + long_note)
 
     # Both people have breakfast, lunch and dinner on the current UI date.
     for meal_type, label in enumerate(("早餐", "午餐", "晚餐")):
