@@ -91,11 +91,8 @@ internal fun calendarWeeks(month: YearMonth): List<List<LocalDate?>> {
 internal fun HomeCalendarPopup(
     expanded: Boolean,
     anchor: Rect,
-    date: LocalDate,
-    today: LocalDate,
-    recordedDates: (YearMonth) -> Flow<List<String>>,
-    onSelect: (LocalDate) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit
 ) {
     val visible = remember { MutableTransitionState(false) }
     visible.targetState = expanded
@@ -134,41 +131,45 @@ internal fun HomeCalendarPopup(
                 color = MaterialTheme.colorScheme.surface,
                 shadowElevation = 6.dp
             ) {
-                CalendarPanel(date, today, recordedDates, onSelect)
+                content()
             }
         }
     }
 }
 
 @Composable
-private fun CalendarPanel(
-    date: LocalDate,
-    today: LocalDate,
-    recordedDates: (YearMonth) -> Flow<List<String>>,
-    onSelect: (LocalDate) -> Unit
+internal fun CalendarPanel(
+    initialMonth: YearMonth,
+    monthly: Boolean,
+    grid: @Composable (YearMonth) -> Unit
 ) {
-    var month by remember { mutableStateOf(YearMonth.from(date)) }
+    var month by remember { mutableStateOf(initialMonth) }
+    val step = if (monthly) 12L else 1L
     var showYears by remember { mutableStateOf(false) }
-    val years = minOf(1900, date.year)..maxOf(2100, date.year)
+    val years = minOf(1900, initialMonth.year)..maxOf(2100, initialMonth.year)
     val titleSize = with(LocalDensity.current) { 17.sp.toDp().coerceAtMost(22.dp).toSp() }
     Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             if (!showYears) {
                 IconButton(
-                    onClick = { month = month.minusMonths(1) },
-                    enabled = month.monthValue > 1 || month.year > years.first
-                ) { Icon(Icons.Outlined.ChevronLeft, "上个月") }
+                    onClick = { month = month.minusMonths(step) },
+                    enabled = month.year > years.first || (!monthly && month.monthValue > 1)
+                ) { Icon(Icons.Outlined.ChevronLeft, if (monthly) "上一年" else "上个月") }
             }
             Row(
                 Modifier.weight(1f).height(48.dp).clip(CircleShape)
-                    .clickable(role = Role.Button, onClickLabel = if (showYears) "返回月份" else "选择年份") {
+                    .clickable(role = Role.Button, onClickLabel = if (showYears) "返回" else "选择年份") {
                         showYears = !showYears
                     },
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    if (showYears) "选择年份" else "${month.year}年${month.monthValue}月",
+                    when {
+                        showYears -> "选择年份"
+                        monthly -> "${month.year}年"
+                        else -> "${month.year}年${month.monthValue}月"
+                    },
                     style = MaterialTheme.typography.titleMedium,
                     fontSize = titleSize, lineHeight = titleSize * 1.25f, maxLines = 1
                 )
@@ -176,9 +177,9 @@ private fun CalendarPanel(
             }
             if (!showYears) {
                 IconButton(
-                    onClick = { month = month.plusMonths(1) },
-                    enabled = month.monthValue < 12 || month.year < years.last
-                ) { Icon(Icons.Outlined.ChevronRight, "下个月") }
+                    onClick = { month = month.plusMonths(step) },
+                    enabled = month.year < years.last || (!monthly && month.monthValue < 12)
+                ) { Icon(Icons.Outlined.ChevronRight, if (monthly) "下一年" else "下个月") }
             }
         }
         if (showYears) {
@@ -216,14 +217,68 @@ private fun CalendarPanel(
                 },
                 label = "calendarMonth"
             ) { page ->
-                MonthGrid(page, date, today, recordedDates, onSelect)
+                grid(page)
             }
         }
     }
 }
 
 @Composable
-private fun MonthGrid(
+internal fun YearGrid(
+    year: Int,
+    selectedMonth: YearMonth,
+    currentMonth: YearMonth,
+    recordedMonths: (Int) -> Flow<List<String>>,
+    onSelect: (YearMonth) -> Unit
+) {
+    val marked by remember(year, recordedMonths) { recordedMonths(year) }
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val scheme = MaterialTheme.colorScheme
+    val size = with(LocalDensity.current) { 17.sp.toDp().coerceAtMost(22.dp).toSp() }
+    Column(Modifier.verticalScroll(rememberScrollState())) {
+        repeat(4) { row ->
+            Row {
+                repeat(3) { column ->
+                    val month = YearMonth.of(year, row * 3 + column + 1)
+                    val active = month == selectedMonth
+                    val current = month == currentMonth
+                    val recorded = month.toString() in marked
+                    val label = "${month.year}年${month.monthValue}月" +
+                        (if (current) "，本月" else "") + (if (recorded) "，有记录" else "")
+                    Box(Modifier.weight(1f).height(56.dp), contentAlignment = Alignment.Center) {
+                        Box(
+                            modifier = Modifier.width(80.dp).height(48.dp).clip(CircleShape)
+                                .background(if (active) Pink else Color.Transparent)
+                                .then(if (current && !active) Modifier.border(1.dp, scheme.primary, CircleShape) else Modifier)
+                                .clickable(role = Role.Button) { onSelect(month) }
+                                .semantics { selected = active; contentDescription = label },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                "${month.monthValue}月",
+                                modifier = Modifier.padding(bottom = 3.dp).clearAndSetSemantics {},
+                                color = if (active) Color.White else scheme.onSurface,
+                                fontSize = size, lineHeight = size * 1.2f
+                            )
+                            if (recorded) {
+                                RecordDot(active, Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecordDot(active: Boolean, modifier: Modifier) {
+    val color = if (active) Color.White else MaterialTheme.colorScheme.primary.copy(alpha = 0.62f)
+    Box(modifier.size(4.dp).background(color, CircleShape))
+}
+
+@Composable
+internal fun MonthGrid(
     month: YearMonth,
     selectedDate: LocalDate,
     today: LocalDate,
@@ -272,13 +327,7 @@ private fun MonthGrid(
                                         fontSize = daySize, lineHeight = daySize * 1.15f
                                     )
                                     if (recorded) {
-                                        Box(
-                                            Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp)
-                                                .size(4.dp).background(
-                                                    if (active) Color.White else scheme.primary.copy(alpha = 0.62f),
-                                                    CircleShape
-                                                )
-                                        )
+                                        RecordDot(active, Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp))
                                     }
                                 }
                             }

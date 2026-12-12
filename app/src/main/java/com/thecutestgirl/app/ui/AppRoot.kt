@@ -220,10 +220,10 @@ fun AppRoot(
                         }
                     }
                 ) {
-                    // ---------- 穿搭（按天聚合） ----------
+                    // ---------- 穿搭（按月浏览、按天分组） ----------
                     composable("outfit") {
                         OutfitScreen(
-                            // 上传入口带上当前选中的日期，照片统一归到那一天
+                            // 从新增抽屉进入所选归属日的照片管理
                             onAdd = { date -> navController.navigate("outfitUpload/$date") },
                             onOpen = { id -> navController.navigate("outfitEdit/$id") },
                             onOpenSettings = openSettingsHome,

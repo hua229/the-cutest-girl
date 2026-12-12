@@ -297,7 +297,7 @@ fun PartnerMark(name: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** 穿搭、饮食共用布局。选中的日期由各页自己的 ViewModel 管理。 */
+/** 饮食页按天切换。 */
 @Composable
 fun DateNavRow(
     date: LocalDate,
@@ -306,6 +306,59 @@ fun DateNavRow(
     modifier: Modifier = Modifier
 ) {
     val today = rememberToday()
+    val weekday = date.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.CHINESE)
+    DateNavigation(
+        label = "${date.toCnShort()} $weekday",
+        monthly = false,
+        isCurrent = date == today,
+        onPrevious = { onDateChange(date.minusDays(1)) },
+        onNext = { onDateChange(date.plusDays(1)) },
+        onCurrent = { onDateChange(today) },
+        modifier = modifier
+    ) { close ->
+        CalendarPanel(YearMonth.from(date), monthly = false) { page ->
+            MonthGrid(page, date, today, recordedDates) { close(); onDateChange(it) }
+        }
+    }
+}
+
+/** 穿搭页按月切换。翻年只改变浮窗，点击具体月份才提交。 */
+@Composable
+internal fun MonthNavRow(
+    month: YearMonth,
+    currentMonth: YearMonth,
+    onMonthChange: (YearMonth) -> Unit,
+    recordedMonths: (Int) -> Flow<List<String>>,
+    modifier: Modifier = Modifier
+) {
+    DateNavigation(
+        label = "${month.year}年${month.monthValue}月",
+        monthly = true,
+        isCurrent = month == currentMonth,
+        onPrevious = { onMonthChange(month.minusMonths(1)) },
+        onNext = { onMonthChange(month.plusMonths(1)) },
+        onCurrent = { onMonthChange(currentMonth) },
+        modifier = modifier
+    ) { close ->
+        CalendarPanel(month, monthly = true) { page ->
+            YearGrid(page.year, month, currentMonth, recordedMonths) { close(); onMonthChange(it) }
+        }
+    }
+}
+
+@Composable
+private fun DateNavigation(
+    label: String,
+    monthly: Boolean,
+    isCurrent: Boolean,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onCurrent: () -> Unit,
+    modifier: Modifier,
+    picker: @Composable (close: () -> Unit) -> Unit
+) {
+    val currentLabel = if (monthly) "本月" else "今天"
+    val returnLabel = "回到$currentLabel"
     var pickerOpen by remember { mutableStateOf(false) }
     var anchor by remember { mutableStateOf(Rect.Zero) }
     val arrowAngle by animateFloatAsState(
@@ -316,8 +369,8 @@ fun DateNavRow(
             .onGloballyPositioned { anchor = it.boundsInWindow() },
         verticalAlignment = Alignment.CenterVertically
     ) {
-        IconButton(onClick = { onDateChange(date.minusDays(1)) }, modifier = Modifier.size(48.dp)) {
-            ArtworkIcon(Icons.Outlined.ChevronLeft, "前一天", tint = TextPrimary, modifier = Modifier.size(22.dp))
+        IconButton(onClick = onPrevious, modifier = Modifier.size(48.dp)) {
+            ArtworkIcon(Icons.Outlined.ChevronLeft, if (monthly) "上个月" else "前一天", tint = TextPrimary, modifier = Modifier.size(22.dp))
         }
         BoxWithConstraints(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             val density = LocalDensity.current
@@ -326,25 +379,23 @@ fun DateNavRow(
             val arrowSize = 18.dp
             // 按双位月日和完整快捷操作预留空间，切换日期时字号不跳动。
             // 仅在放不下时同步缩小文字，四个点击区域保持独立。
-            val scale = remember(maxWidth, density, measurer, actionStyle) {
-                val dateWidth = measurer.measure("12月28日 周四", DateNumberStyle).size.width
-                val actionWidth = measurer.measure("回到今天", actionStyle).size.width
+            val scale = remember(maxWidth, density, measurer, actionStyle, monthly) {
+                val dateWidth = measurer.measure(if (monthly) "2026年12月" else "12月28日 周四", DateNumberStyle).size.width
+                val actionWidth = measurer.measure(returnLabel, actionStyle).size.width
                 val available = with(density) { (maxWidth - arrowSize - 20.dp).toPx() }
                 (available / (dateWidth + actionWidth)).coerceIn(0.1f, 1f)
             }
             val dateSize = with(density) { (DateNumberStyle.fontSize.toPx() * scale).toSp() }
             val actionSize = with(density) { (actionStyle.fontSize.toPx() * scale).toSp() }
-            val weekday = date.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.CHINESE)
-            val isToday = date == today
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Row(
                     modifier = Modifier.weight(1f, fill = false).heightIn(min = 48.dp)
-                        .clickable(role = Role.Button, onClickLabel = "选择日期") { pickerOpen = true }
+                        .clickable(role = Role.Button, onClickLabel = if (monthly) "选择月份" else "选择日期") { pickerOpen = true }
                         .padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        "${date.toCnShort()} $weekday",
+                        label,
                         style = DateNumberStyle,
                         fontSize = dateSize,
                         color = TextPrimary,
@@ -356,35 +407,29 @@ fun DateNavRow(
                 }
                 Box(
                     modifier = Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp)
-                        .then(if (isToday) Modifier else Modifier.clickable(role = Role.Button) {
-                            onDateChange(today)
+                        .then(if (isCurrent) Modifier else Modifier.clickable(role = Role.Button) {
+                            onCurrent()
                         })
                         .padding(horizontal = 4.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        if (isToday) "今天" else "回到今天",
+                        if (isCurrent) currentLabel else returnLabel,
                         style = actionStyle,
                         fontSize = actionSize,
-                        color = if (isToday) GlassSecondary else PinkInk,
+                        color = if (isCurrent) GlassSecondary else PinkInk,
                         maxLines = 1,
                         softWrap = false
                     )
                 }
             }
         }
-        IconButton(onClick = { onDateChange(date.plusDays(1)) }, modifier = Modifier.size(48.dp)) {
-            ArtworkIcon(Icons.Outlined.ChevronRight, "后一天", tint = TextPrimary, modifier = Modifier.size(22.dp))
+        IconButton(onClick = onNext, modifier = Modifier.size(48.dp)) {
+            ArtworkIcon(Icons.Outlined.ChevronRight, if (monthly) "下个月" else "后一天", tint = TextPrimary, modifier = Modifier.size(22.dp))
         }
-        HomeCalendarPopup(
-            expanded = pickerOpen,
-            anchor = anchor,
-            date = date,
-            today = today,
-            recordedDates = recordedDates,
-            onSelect = { pickerOpen = false; onDateChange(it) },
-            onDismiss = { pickerOpen = false }
-        )
+        HomeCalendarPopup(pickerOpen, anchor, onDismiss = { pickerOpen = false }) {
+            picker { pickerOpen = false }
+        }
     }
 }
 

@@ -11,8 +11,11 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface OutfitDao {
-    @Query("SELECT DISTINCT date FROM outfits WHERE date LIKE :month || '-%'")
-    fun observeRecordedDates(month: String): Flow<List<String>>
+    @Query("SELECT * FROM outfits WHERE date BETWEEN :start AND :end ORDER BY date DESC, createdAt DESC, id DESC")
+    fun observeByMonth(start: String, end: String): Flow<List<OutfitRecord>>
+
+    @Query("SELECT DISTINCT substr(date, 1, 7) FROM outfits WHERE date BETWEEN :start AND :end")
+    fun observeRecordedMonths(start: String, end: String): Flow<List<String>>
 
     /** 某一天的所有穿搭（v2.4.4 按天聚合 / 指定某天上传时用），新的在前 */
     @Query("SELECT * FROM outfits WHERE date = :date ORDER BY createdAt DESC")

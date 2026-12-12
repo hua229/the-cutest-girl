@@ -1,6 +1,6 @@
 # 架构说明（the cutest girl）
 
-> 当前版本 5.0.6（versionCode 52），更新于 2026-12-12。构建、签名核验与测试结果见[本版验收](../deliverables/release-v5.0.6/validation.md)。
+> 当前版本 5.0.6（versionCode 52），更新于 2026-12-12。构建、签名核验与测试结果见[按月版验收](../deliverables/release-v5.0.6/monthly.md)。
 
 ## 1. 总览
 
@@ -125,8 +125,9 @@ SharedPreferences 按「能不能进备份」拆文件：
 - 五个设置模块：`settings/profile`、`settings/appearance`、`settings/sync`、`settings/backup`、`settings/battery`，各有独立页面和返回栈；`SettingsModule` 只提供 `key/title/icon` 与派生路由。
 - 主题：`ThemeStore.mode` 暴露 SYSTEM/LIGHT/DARK 三档 `StateFlow`，默认跟随系统；Material `ColorScheme` 管理业务色与表面，`AppPalette` 提供发丝线与遮罩等颜色。浮动导航共用 `glassMaterial`，无模糊时由 Haze 的 `fallbackTint` 兜底。`MainActivity` 稳定保留根导航、处理 `uiMode` 并更新系统栏及窗口底色。手动主题与系统相反时，OS 启动首帧仍可能使用系统色。
 - 主页使用 `FloatingTopBar` 与 `LazyColumn`。列表为顶部 Haze 提供采样源，页头通过 `onSizeChanged` 测量留白。三个主页均保留设置、新增与点击标题回到顶部。
-- 穿搭和饮食各自的 ViewModel 持有选中日期。两页的 `dayRecords` 根据日期订阅各自 DAO 的 `observeByDate`。切日会重建列表状态，丢弃旧日数据。查询返回前不展示空状态。穿搭新增抽屉的管理数量由 `OutfitUploadViewModel.existing` 按归属日期计算。
-- 主页单行 `DateNavRow` 锚定 `HomeCalendarPopup`。打开后只为可见月份订阅 `observeRecordedDates`，通过 `SELECT DISTINCT date` 读取本页有记录的日期。浏览月份和年份只影响浮窗，选日才写回主页。新增、编辑仍用原 `AppDatePickerDialog`。
+- 穿搭的 `OutfitViewModel` 保存 `YearMonth`，`observeByMonth` 通过月初到月末的日期范围查询，按记录日期和创建时间倒序。相同归属日的照片按两列组行，通知以各组的标题和照片行数计算滚动位置。新增和照片管理仍按具体日期查询。
+- 饮食的 `MealViewModel` 持有独立的选中日，通过 `observeByDate` 读取当天餐食。两页使用 `periodRecords` 按选中范围切换订阅，丢弃旧结果，查询完成前不展示空状态。
+- `MonthNavRow` 和 `DateNavRow` 共用 `HomeCalendarPopup`。穿搭按可见年份订阅 `observeRecordedMonths`，饮食按可见月份订阅 `observeRecordedDates`。点选月份或日期才更新列表。新增、编辑仍用原 `AppDatePickerDialog`。
 - 底栏保留原色图案、点按切换、长按拖动、触觉和弹簧动效。淡粉滑块仅衬托图案。独立的触控层保留原高度，各页用 `LocalAppBottomInset` 为末项让位。
 - 图标与字体：`ArtworkIcon` 统一映射 13 套磨砂素材（包括 `Add`），未覆盖符号回退原生图标；原图与来源清单见 `output/imagegen/ios-icons/`，实际模型 ID 未暴露。全部文字使用 `FontFamily.Default` 跟随系统。
 - 新增记录：统一 `AddRecordSheet`（按 IME 后可用区域计算约 86%、最大 720dp，内容可滚动、保存区固定、离开放弃确认）；编辑已有记录走全屏页。`SheetTextField` 与 `PlainField` 复用 `RecordTextField`，常驻字段名与 `BasicTextField.contentDescription` 保持一致；设置字段同样保留命名和至少 48dp 热区。

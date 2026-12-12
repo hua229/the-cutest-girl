@@ -45,6 +45,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -64,9 +68,10 @@ import com.thecutestgirl.app.sync.SyncStatusStore
 import com.thecutestgirl.app.ui.components.AddRecordSheet
 import com.thecutestgirl.app.ui.components.MatchDialogSystemBars
 import com.thecutestgirl.app.ui.components.AppDatePickerDialog
-import com.thecutestgirl.app.ui.components.DateNavRow
-import com.thecutestgirl.app.ui.components.DayContent
-import com.thecutestgirl.app.ui.components.dayRecords
+import com.thecutestgirl.app.ui.components.MonthNavRow
+import com.thecutestgirl.app.ui.components.rememberToday
+import com.thecutestgirl.app.ui.components.PeriodContent
+import com.thecutestgirl.app.ui.components.periodRecords
 import com.thecutestgirl.app.ui.components.EmptyHint
 import com.thecutestgirl.app.ui.components.FloatingTopBar
 import com.thecutestgirl.app.ui.components.LocalAppBottomInset
@@ -80,12 +85,15 @@ import com.thecutestgirl.app.ui.components.solidCard
 import com.thecutestgirl.app.ui.components.toCnShort
 import com.thecutestgirl.app.ui.components.toWeekday
 import java.time.LocalDate
+import java.time.YearMonth
+import java.time.format.TextStyle
+import java.util.Locale
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 
-/** 选中日同时决定主页照片和新增抽屉的初始归属日期。 */
+/** 按月浏览穿搭，照片按归属日期分组。新增和管理仍以天为单位。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OutfitScreen(
@@ -96,14 +104,22 @@ fun OutfitScreen(
     onInitialTargetConsumed: () -> Unit = {}
 ) {
     val vm: OutfitViewModel = viewModel()
-    LaunchedEffect(initialDate) {
-        if (initialDate != null) {
-            vm.setDate(initialDate)
+    val selectedMonth by vm.selectedMonth.collectAsStateWithLifecycle()
+    val today = rememberToday()
+    val records = periodRecords(selectedMonth, vm::outfitsIn)
+    val listState = key(selectedMonth) { rememberLazyListState() }
+
+    // 通知可以指向月内任意一天。待目标月份加载完成后再定位和消费。
+    LaunchedEffect(initialDate, selectedMonth, records) {
+        val target = initialDate ?: return@LaunchedEffect
+        val targetMonth = YearMonth.from(target)
+        if (targetMonth != selectedMonth) {
+            vm.setMonth(targetMonth)
+        } else if (records != null) {
+            listState.scrollToItem(records.headerIndex(target))
             onInitialTargetConsumed()
         }
     }
-    val selectedDate by vm.selectedDate.collectAsStateWithLifecycle()
-    val records = dayRecords(selectedDate, vm::outfitsOn)
 
     // 上次同步失败时，照片占位显示「同步不了」而不是「还在路上」
     val context = LocalContext.current
@@ -140,7 +156,6 @@ fun OutfitScreen(
         )
     }
 
-    val listState = key(selectedDate) { rememberLazyListState() }
     val topBarScope = rememberCoroutineScope()
     val scrolled by remember(listState) {
         derivedStateOf {
@@ -168,7 +183,7 @@ fun OutfitScreen(
                     .fillMaxSize()
                     .haze(topBarHazeState)
             ) {
-                DayContent(selectedDate, records) { outfits ->
+                PeriodContent(selectedMonth, records) { outfits ->
                     LazyColumn(
                         state = listState,
                         contentPadding = PaddingValues(
@@ -184,28 +199,33 @@ fun OutfitScreen(
                                     Modifier.fillMaxWidth(),
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
-                                    EmptyHint(text = "当天暂无穿搭", icon = Icons.Outlined.Checkroom)
-                                    SoftCapsuleButton(onClick = { openAddSheet(selectedDate) }) {
+                                    EmptyHint(text = "本月暂无穿搭", icon = Icons.Outlined.Checkroom)
+                                    SoftCapsuleButton(onClick = { openAddSheet(selectedMonth.defaultOutfitDate(today)) }) {
                                         Text("＋ 记穿搭", color = MaterialTheme.colorScheme.primary)
                                     }
                                 }
                             }
                         }
-                        items(outfits.chunked(2), key = { it.first().id }) { row ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                row.forEach { record ->
-                                    key(record.id) {
-                                        OutfitThumb(
-                                            record = record,
-                                            syncFailed = syncFailed,
-                                            isPartner = record.origin.isNotBlank() && record.origin != myDeviceId,
-                                            onRetry = retrySync,
-                                            onClick = { onOpen(record.id) },
-                                            modifier = Modifier.weight(1f)
-                                        )
+                        outfits.forEachIndexed { index, day ->
+                            item(key = "day-${day.date}") {
+                                OutfitDayHeading(day.date, first = index == 0)
+                            }
+                            items(day.rows, key = { "row-${it.first().id}" }) { row ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    row.forEach { record ->
+                                        key(record.id) {
+                                            OutfitThumb(
+                                                record = record,
+                                                syncFailed = syncFailed,
+                                                isPartner = record.origin.isNotBlank() && record.origin != myDeviceId,
+                                                onRetry = retrySync,
+                                                onClick = { onOpen(record.id) },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
                                     }
+                                    if (row.size == 1) Spacer(Modifier.weight(1f))
                                 }
-                                if (row.size == 1) Spacer(Modifier.weight(1f))
                             }
                         }
                     }
@@ -217,7 +237,7 @@ fun OutfitScreen(
                 title = "穿搭",
                 hazeState = topBarHazeState,
                 onOpenSettings = onOpenSettings,
-                onAdd = { openAddSheet(selectedDate) },
+                onAdd = { openAddSheet(selectedMonth.defaultOutfitDate(today)) },
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .onSizeChanged { headerHeightPx = it.height },
@@ -226,7 +246,7 @@ fun OutfitScreen(
                     topBarScope.launch { listState.animateScrollToItem(0) }
                 }) else null
             ) {
-                DateNavRow(selectedDate, vm::setDate, vm::recordedDates)
+                MonthNavRow(selectedMonth, YearMonth.from(today), vm::setMonth, vm::recordedMonths)
             }
         }
     }
@@ -323,6 +343,24 @@ fun OutfitScreen(
             }
         )
     }
+}
+
+@Composable
+private fun OutfitDayHeading(date: LocalDate, first: Boolean) {
+    val weekday = MaterialTheme.typography.bodyMedium.toSpanStyle()
+        .copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(
+        text = buildAnnotatedString {
+            append(date.toCnShort())
+            withStyle(weekday) {
+                append(" ")
+                append(date.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.CHINESE))
+            }
+        },
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.padding(top = if (first) 0.dp else 12.dp).semantics { heading() }
+    )
 }
 
 /** 单张穿搭缩略图：4:5 竖版，对方的记录右上角挂一颗小爱心做来源标记 */

@@ -71,8 +71,8 @@ import com.thecutestgirl.app.sync.SyncPhase
 import com.thecutestgirl.app.sync.SyncStatusStore
 import com.thecutestgirl.app.ui.components.AddRecordSheet
 import com.thecutestgirl.app.ui.components.DateNavRow
-import com.thecutestgirl.app.ui.components.DayContent
-import com.thecutestgirl.app.ui.components.dayRecords
+import com.thecutestgirl.app.ui.components.PeriodContent
+import com.thecutestgirl.app.ui.components.periodRecords
 import com.thecutestgirl.app.ui.components.FloatingTopBar
 import com.thecutestgirl.app.ui.components.SheetDateRow
 import com.thecutestgirl.app.ui.components.SheetPhotoPicker
@@ -140,7 +140,7 @@ fun MealScreen(
         }
     }
     val date by vm.date.collectAsStateWithLifecycle()
-    val meals = dayRecords(date, vm::mealsOn)
+    val meals = periodRecords(date, vm::mealsOn)
     val context = LocalContext.current
     val myDeviceId = SettingsStore.deviceId(context)
     // 上次同步失败时，照片占位显示「同步不了」而不是「还在路上」
@@ -193,7 +193,7 @@ fun MealScreen(
                 .fillMaxSize()
                 .haze(topBarHazeState)
         ) {
-            DayContent(date, meals) { records ->
+            PeriodContent(date, meals) { records ->
                 LazyColumn(
                     state = listState,
                     contentPadding = PaddingValues(

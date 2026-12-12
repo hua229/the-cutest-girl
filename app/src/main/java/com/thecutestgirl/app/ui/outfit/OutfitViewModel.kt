@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -36,19 +37,42 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.util.UUID
 
-/** 主页仅保留选中的日期。日历翻月只订阅有记录的日期，不改变主页。 */
-class OutfitViewModel(app: Application) : AndroidViewModel(app) {
-    private val dao = AppDatabase.getInstance(app).outfitDao()
-    private val _selectedDate = MutableStateFlow(LocalDate.now())
-    val selectedDate = _selectedDate.asStateFlow()
+/** 以「归到」日期分组，沿用查询的日期和创建时间倒序。每一天从新的一行开始。 */
+internal data class OutfitDay(val date: LocalDate, val rows: List<List<OutfitRecord>>)
 
-    fun setDate(date: LocalDate) {
-        _selectedDate.value = date
+internal fun groupOutfitsByDay(records: List<OutfitRecord>): List<OutfitDay> =
+    records.groupBy { it.date }.mapNotNull { (date, photos) ->
+        parseRecordDate(date)?.let { OutfitDay(it, photos.chunked(2)) }
     }
 
-    fun outfitsOn(date: LocalDate) = dao.observeByDate(date.toString())
+/** 每天在 LazyColumn 中占一个标题和若干照片行。 */
+internal fun List<OutfitDay>.headerIndex(date: LocalDate): Int {
+    var index = 0
+    for (day in this) {
+        if (day.date == date) return index
+        index += 1 + day.rows.size
+    }
+    return 0
+}
 
-    fun recordedDates(month: YearMonth) = dao.observeRecordedDates(month.toString())
+internal fun YearMonth.defaultOutfitDate(today: LocalDate): LocalDate =
+    if (this == YearMonth.from(today)) today else atDay(1)
+
+class OutfitViewModel(app: Application) : AndroidViewModel(app) {
+    private val dao = AppDatabase.getInstance(app).outfitDao()
+    private val _selectedMonth = MutableStateFlow(YearMonth.now())
+    val selectedMonth = _selectedMonth.asStateFlow()
+
+    fun setMonth(month: YearMonth) {
+        _selectedMonth.value = month
+    }
+
+    internal fun outfitsIn(month: YearMonth) =
+        dao.observeByMonth(month.atDay(1).toString(), month.atEndOfMonth().toString())
+            .map(::groupOutfitsByDay)
+
+    fun recordedMonths(year: Int) =
+        dao.observeRecordedMonths(LocalDate.of(year, 1, 1).toString(), LocalDate.of(year, 12, 31).toString())
 }
 
 /** 添加 / 编辑单条穿搭（点列表里某张照片进来） */

@@ -9,6 +9,13 @@ on:
         description: Published release tag, for example v5.0.2
         required: true
         type: string
+      variant:
+        description: APK variant attached to the release
+        type: choice
+        default: standard
+        options:
+          - standard
+          - monthly
 
 concurrency:
   group: apk-package-${{ github.event.release.tag_name || inputs.release_tag }}
@@ -31,6 +38,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
+          VARIANT: ${{ inputs.variant || 'standard' }}
         run: |
           if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo 'Expected a release tag in the form vX.Y.Z.' >&2
@@ -42,7 +50,15 @@ jobs:
             exit 1
           fi
 
-          apk="the_cutest_girl_${RELEASE_TAG}.apk"
+          version="${RELEASE_TAG#v}"
+          case "$VARIANT" in
+            standard) apk="the_cutest_girl_${RELEASE_TAG}.apk" ;;
+            monthly)
+              apk="the_cutest_girl_${RELEASE_TAG}_monthly.apk"
+              version="${version}-monthly"
+              ;;
+            *) echo 'Unknown APK variant.' >&2; exit 1 ;;
+          esac
           gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
             --pattern "$apk" --pattern "$apk.sha256"
           expected=$(cut -d ' ' -f 1 < "$apk.sha256" | tr -d '\r')
@@ -52,7 +68,6 @@ jobs:
             exit 1
           fi
 
-          version="${RELEASE_TAG#v}"
           oras login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
           oras push "ghcr.io/${GITHUB_REPOSITORY,,}:$version" \
             --artifact-type application/vnd.android.package-archive \

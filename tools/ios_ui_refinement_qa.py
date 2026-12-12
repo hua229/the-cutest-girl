@@ -166,14 +166,18 @@ class RefinementQa(UiQa):
                 "Header action target below 48dp")
         controls = geometry["date_controls"]
         if name in ("穿搭", "饮食"):
-            day = next((text for text in self.texts(root) if re.fullmatch(r"\d+月\d+日 周[一二三四五六日]", text)), None)
-            require(day, "Missing single-line date on " + name)
-            shortcut = "回到今天" if self.has_label(root, "回到今天") else "今天"
-            for item in ("前一天", day, shortcut, "后一天"):
-                controls[item] = bounds(named(item, action=item != "今天"))
+            if name == "穿搭":
+                pattern, previous, current, following = r"\d+年\d+月", "上个月", "本月", "下个月"
+            else:
+                pattern, previous, current, following = r"\d+月\d+日 周[一二三四五六日]", "前一天", "今天", "后一天"
+            period = next((text for text in self.texts(root) if re.fullmatch(pattern, text)), None)
+            require(period, "Missing single-line date on " + name)
+            shortcut = "回到" + current if self.has_label(root, "回到" + current) else current
+            for item in (previous, period, shortcut, following):
+                controls[item] = bounds(named(item, action=item != current))
             row = list(controls.values())
             for item, (left, top, right, bottom) in controls.items():
-                if item != "今天":
+                if item != current:
                     require(right - left >= minimum and bottom - top >= minimum, "Small hit area: " + item)
             require(all(a[2] <= b[0] for a, b in zip(row, row[1:])), "Date hit areas overlap")
             require(max(r[1] for r in row) < min(r[3] for r in row), "Date controls wrap to another line")
@@ -652,10 +656,15 @@ class RefinementQa(UiQa):
     def test_notification(self):
         self.normal("light")
         self.home("饮食")
-        previous_month = self.fixture_day.replace(day=1) - dt.timedelta(days=1)
-        self.notify("outfit", previous_month, "iosqa-notification-empty-date")
-        self.expect(present=(self.day_label(previous_month),))
+        previous_month = self.fixture_day.replace(day=1) - dt.timedelta(days=2)
+        self.open_missing_outfit()
+        self.expect(present=(self.month_label(previous_month), self.day_label(previous_month), "照片未同步"))
         self.snapshot("notification-cross-month-outfit")
+        adjacent = self.outfit_date("iosqa-outfit-1")
+        self.notify("outfit", adjacent, "iosqa-outfit-1")
+        tree = self.expect(present=(self.month_label(adjacent), self.day_label(adjacent), "穿搭照片"))
+        heading = next(n for n in tree.iter("node") if n.get("text") == self.day_label(adjacent))
+        require(bounds(heading)[1] >= self.header_geometry("穿搭", tree)["bottom"], "Notification heading is hidden")
         event = next(row for row in self.fixture["events"] if row["id"] == "iosqa-moment-text")
         self.notify("event", event["date"], event["id"])
         self.content_leaf(event["title"])
@@ -667,7 +676,35 @@ class RefinementQa(UiQa):
     def day_label(day):
         return f"{day.month}月{day.day}日 周" + "一二三四五六日"[day.weekday()]
 
-    def calendar_cells(self, name, month):
+    @staticmethod
+    def month_label(day):
+        return f"{day.year}年{day.month}月"
+
+    def outfit_date(self, record_id):
+        return next(dt.date.fromisoformat(r["date"]) for r in self.fixture["outfits"] if r["id"] == record_id)
+
+    def month_cells(self, year):
+        tree = self.expect(present=(f"{year}年", "上一年", "下一年"), absent=("确定", "取消", "上个月", "下个月"))
+        cells, marked = {}, set()
+        width, height = self.size()
+        for node in tree.iter("node"):
+            match = re.fullmatch(r"(\d+)年(\d+)月(，本月)?(，有记录)?", node.get("content-desc", ""))
+            if not match:
+                continue
+            require(int(match[1]) == year, "Unexpected year in picker")
+            month = int(match[2])
+            cells[month] = node
+            if match[4]:
+                marked.add(month)
+            left, top, right, bottom = bounds(node)
+            require(0 < left < right < width and self.header_bottom < top < bottom < height,
+                    "Month lies outside the popup")
+        require(set(cells) == set(range(1, 13)), "Missing or clipped months")
+        days = (dt.date.fromisoformat(row["date"]) for row in self.fixture["outfits"])
+        require(marked == {day.month for day in days if day.year == year}, "Wrong months marked")
+        return cells
+
+    def calendar_cells(self, month):
         first = month.replace(day=1)
         title = f"{first.year}年{first.month}月"
         tree = self.expect(present=(title, "上个月", "下个月", *"一二三四五六日"), absent=("确定", "取消"))
@@ -682,8 +719,7 @@ class RefinementQa(UiQa):
                     marked.add(day)
         expected = {first.replace(day=n) for n in range(1, calendar.monthrange(first.year, first.month)[1] + 1)}
         require(set(cells) == expected, f"Wrong or clipped day cells for {title}")
-        table = "outfits" if name == "穿搭" else "meals"
-        recorded = {dt.date.fromisoformat(row["date"]) for row in self.fixture[table]}
+        recorded = {dt.date.fromisoformat(row["date"]) for row in self.fixture["meals"]}
         require(marked == expected & recorded, "Calendar marks differ from records: " + repr(marked))
         width, height = self.size()
         for day, node in cells.items():
@@ -692,16 +728,14 @@ class RefinementQa(UiQa):
                     f"Day outside popup below the date row: {day}")
         return cells
 
-    def test_home_dates(self, name):
+    def test_meal_dates(self):
         self.normal("light")
+        name, code = "饮食", "meal"
         self.fixture_home(name)
         day = self.fixture_day
         label = self.day_label
         today = dt.date.fromisoformat(self.shell("date", "+%F").strip())
-        code = dict(HOMES)[name]
-        outfit = name == "穿搭"
-        photo = "穿搭照片" if outfit else "餐食照片"
-        empty = ("当天暂无穿搭", "＋ 记穿搭") if outfit else ("记早餐", "记午餐", "记晚餐")
+        photo, empty = "餐食照片", ("记早餐", "记午餐", "记晚餐")
         yesterday, following = day - dt.timedelta(days=1), day + dt.timedelta(days=1)
         before = self.header_geometry(name)
         self.header_bottom = before["bottom"]
@@ -709,46 +743,25 @@ class RefinementQa(UiQa):
         self.tap("后一天")
         self.expect(present=(label(following), *empty), absent=(photo,))
         self.snapshot(code + "-empty")
-        if outfit:
-            self.tap("＋ 记穿搭")
-            self.expect(present=("记穿搭", "归到", label(following).replace(" 周", " 星期")),
-                        absent=("管理照片（6）",))
-            self.back()
         self.tap("前一天")
-        tree = self.expect(present=(label(day), photo), absent=empty)
-        if outfit:
-            require(sum(n.get("content-desc") == photo for n in tree.iter("node")) > 1,
-                    "The multiple-photo day shows only one photo")
+        self.expect(present=(label(day), photo), absent=empty)
         self.tap("前一天")
-        if outfit:
-            tree = self.expect(present=(label(yesterday), photo))
-            photos = [n for n in tree.iter("node") if n.get("content-desc") == photo]
-            require(len(photos) == 1, "Other days' photos leaked into the single-photo day")
-            self.snapshot("outfit-single")
-            self.tap_node(photos[0])
-            self.expect(present=("编辑穿搭", "返回"))
-            self.content_leaf("穿搭样例 1。", contains=True, scroll=True)
-            self.back()
-        else:
-            self.expect(present=(label(yesterday), *empty), absent=(photo,))
+        self.expect(present=(label(yesterday), *empty), absent=(photo,))
         self.tap("后一天")
         self.expect(present=(label(day), photo))
         self.tap(label(day))
-        self.calendar_cells(name, day)
+        self.calendar_cells(day)
         self.snapshot(code + "-calendar")
         self.tap("上个月")
         previous = day.replace(day=1) - dt.timedelta(days=1)
-        cells = self.calendar_cells(name, previous)
+        cells = self.calendar_cells(previous)
         self.snapshot(code + "-previous-month")
         picked = previous - dt.timedelta(days=1)
         if picked == today:
             picked -= dt.timedelta(days=1)
         self.tap_node(cells[picked])
         tree = self.expect(present=(label(picked), "回到今天"), absent=(photo, "上个月", "下个月"))
-        if outfit and picked == previous - dt.timedelta(days=1):
-            require(self.has_label(tree, "照片未同步"), "Cross-month missing-photo record not found")
-        else:
-            require(all(self.has_label(tree, text) for text in empty), "Empty day not rendered")
+        require(all(self.has_label(tree, text) for text in empty), "Empty day not rendered")
         after = self.header_geometry(name, tree)["date_controls"]
         for arrow in ("前一天", "后一天"):
             require(before["date_controls"][arrow] == after[arrow], "Date arrows moved between days")
@@ -759,65 +772,136 @@ class RefinementQa(UiQa):
         self.expect(present=("选择年份", f"{today.year + 1}年"))
         self.snapshot(code + "-years")
         self.tap(f"{today.year + 1}年")
-        self.calendar_cells(name, today.replace(day=1, year=today.year + 1))
+        self.calendar_cells(today.replace(day=1, year=today.year + 1))
         self.back()
         self.expect(present=(label(today), "今天"), absent=("上个月",))
         self.tap(label(today))
         self.tap("下个月")
-        self.calendar_cells(name, (today.replace(day=28) + dt.timedelta(days=4)).replace(day=1))
+        self.calendar_cells((today.replace(day=28) + dt.timedelta(days=4)).replace(day=1))
         self.shell("input", "tap", self.size()[0] // 2, self.header_bottom // 2)
         self.expect(present=(label(today), "今天", "设置"), absent=("上个月",))
         return {"previous_next_day": True, "calendar_pick": str(picked), "returned_date": str(today),
                 "markers_match_rows": True, "back_and_outside_cancel": True,
                 "date_controls": before["date_controls"], "other_date_controls": after}
 
+    def test_outfit_months(self):
+        self.normal("light")
+        self.fixture_home("穿搭")
+        day = self.fixture_day
+        month = day.replace(day=1)
+        previous = month - dt.timedelta(days=1)
+        following = (month + dt.timedelta(days=32)).replace(day=1)
+        today = dt.date.fromisoformat(self.shell("date", "+%F"))
+        title = self.month_label
+        days = sorted({dt.date.fromisoformat(row["date"]) for row in self.fixture["outfits"]
+                       if row["date"][:7] == day.isoformat()[:7]}, reverse=True)
+        self.notify("outfit", days[0])
+        tree = self.expect(present=(title(day), self.day_label(days[0]), self.day_label(days[1]), "穿搭照片"),
+                           absent=("前一天", "后一天", "当天暂无穿搭"))
+        geometry = self.header_geometry("穿搭", tree)
+        self.header_bottom = geometry["bottom"]
+        self.snapshot("outfit-month")
+        # Inspect the photos between consecutive headings, including the odd row.
+        headings = [n for n in tree.iter("node") if n.get("text") in {self.day_label(d) for d in days}]
+        require([n.get("text") for n in headings] == [self.day_label(d) for d in days[:len(headings)]],
+                "Day headings are not in descending order")
+        adjacent = self.outfit_date("iosqa-outfit-1")
+        self.notify("outfit", adjacent, "iosqa-outfit-1")
+        tree = self.expect(present=(self.day_label(adjacent), "穿搭照片"))
+        nodes = list(tree.iter("node"))
+        first = next(n for n in nodes if n.get("text") == self.day_label(adjacent))
+        start = bounds(first)[3]
+        end = min((bounds(n)[1] for n in nodes if re.fullmatch(r"\d+月\d+日 周.", n.get("text", ""))
+                   and bounds(n)[1] > start), default=self.size()[1])
+        photos = [n for n in nodes if n.get("content-desc") == "穿搭照片" and start <= bounds(n)[1] < end]
+        require(len(photos) == 1, "Adjacent dates share a photo row")
+        self.tap_node(photos[0])
+        self.expect(present=("编辑穿搭", "返回"))
+        self.content_leaf("穿搭样例 1。", contains=True, scroll=True)
+        self.back()
+        self.tap("下个月")
+        self.expect(present=(title(following), "本月暂无穿搭", "＋ 记穿搭"), absent=("穿搭照片", "照片未同步"))
+        self.snapshot("outfit-empty-month")
+        self.tap("＋ 记穿搭")
+        target = today if title(following) == title(today) else following
+        self.expect(present=("记穿搭", self.day_label(target).replace(" 周", " 星期")))
+        self.back()
+        self.tap("上个月")
+        self.expect(present=(title(day), self.day_label(days[0]), "穿搭照片"))
+        self.tap(title(day))
+        self.month_cells(day.year)
+        self.snapshot("outfit-month-picker")
+        self.tap("下一年")
+        self.month_cells(day.year + 1)
+        self.back()
+        self.expect(present=(title(day), "穿搭照片"), absent=("上一年",))
+        self.tap(title(day))
+        self.tap(f"{day.year}年")
+        self.expect(present=("选择年份", f"{day.year - 1}年"))
+        self.tap(f"{day.year - 1}年")
+        self.month_cells(day.year - 1)
+        self.shell("input", "tap", self.size()[0] // 2, self.header_bottom // 2)
+        self.expect(present=(title(day), "穿搭照片"), absent=("上一年",))
+        self.tap(title(day))
+        if day.year != previous.year:
+            self.tap("上一年")
+        self.tap_node(self.month_cells(previous.year)[previous.month])
+        missing = self.outfit_date("iosqa-outfit-7")
+        self.expect(present=(title(previous), self.day_label(missing), "照片未同步"),
+                    absent=("穿搭照片", "上一年", self.day_label(day)))
+        self.snapshot("outfit-previous-month")
+        if title(previous) != title(today):
+            self.tap("回到本月")
+        self.expect(present=(title(today), "本月"), absent=("回到本月",))
+        return {"date_groups": [d.isoformat() for d in days], "month_selection": title(previous),
+                "empty_month": title(following), "markers_match_rows": True, "cancelled_year_changes": True}
+
     def test_narrow_calendar(self):
         display = self.narrow_large_font()
         self.restart()
         day = self.fixture_day
-        rectangles = []
-        for name in ("穿搭", "饮食"):
-            code = dict(HOMES)[name]
-            self.notify(code, day)
-            self.tap("前一天")
-            yesterday = day - dt.timedelta(days=1)
-            tree = self.expect(present=(self.day_label(yesterday),))
-            geometry = self.header_geometry(name, tree)
-            self.header_bottom = geometry["bottom"]
-            rectangles.append(geometry["date_controls"])
-            self.tap(self.day_label(yesterday))
-            cells = self.calendar_cells(name, yesterday)
-            self.snapshot("narrow-" + code + "-calendar")
-            self.tap_node(cells[yesterday.replace(day=1)])
-            self.expect(present=(self.day_label(yesterday.replace(day=1)),), absent=("上个月",))
-        require(rectangles[0] == rectangles[1], "Narrow date rows differ")
+        self.notify("outfit", day)
+        self.tap("上个月")
+        previous = day.replace(day=1) - dt.timedelta(days=1)
+        tree = self.expect(present=(self.month_label(previous), "照片未同步"))
+        self.header_bottom = self.header_geometry("穿搭", tree)["bottom"]
+        self.tap(self.month_label(previous))
+        self.month_cells(previous.year)
+        self.snapshot("narrow-outfit-month-picker")
+        self.back()
+        self.notify("meal", day)
+        self.tap("前一天")
+        yesterday = day - dt.timedelta(days=1)
+        tree = self.expect(present=(self.day_label(yesterday),))
+        self.header_bottom = self.header_geometry("饮食", tree)["bottom"]
+        self.tap(self.day_label(yesterday))
+        cells = self.calendar_cells(yesterday)
+        self.snapshot("narrow-meal-calendar")
+        self.tap_node(cells[yesterday.replace(day=1)])
+        self.expect(present=(self.day_label(yesterday.replace(day=1)),), absent=("上个月",))
         return display
 
     def test_photo_management(self):
         self.normal("light")
         self.fixture_home("穿搭")
+        today = dt.date.fromisoformat(self.shell("date", "+%F"))
+        target = today if self.month_label(today) == self.month_label(self.fixture_day) else self.fixture_day.replace(day=1)
         self.tap("新增记录")
-        self.tap("管理照片（6）", scroll=True)
-        self.expect(present=("照片管理", "返回"))
-        self.snapshot("outfit-photo-management")
+        self.expect(present=("记穿搭", self.day_label(target).replace(" 周", " 星期")))
+        count = sum(row["date"] == target.isoformat() for row in self.fixture["outfits"])
+        if count:
+            self.tap(f"管理照片（{count}）", scroll=True)
+            self.expect(present=("照片管理", "返回"))
+            self.snapshot("outfit-photo-management")
         self.back()
-        self.tap("前一天")
-        self.tap("新增记录")
-        self.expect(present=("记穿搭", "管理照片（1）"), absent=("管理照片（6）",))
-        self.back()
+        self.tap("上个月")
+        self.expect(present=("照片未同步",))
         self.tap("饮食", bottom=True)
-        today = dt.date.fromisoformat(self.shell("date", "+%F").strip())
         self.expect(present=(self.day_label(today),))
         self.tap("后一天")
         self.tap("穿搭", bottom=True)
-        self.expect(present=(self.day_label(self.fixture_day - dt.timedelta(days=1)), "穿搭照片"))
-        return {"photo_counts": [6, 1], "independent_dates": True}
-
-    def test_outfit_dates(self):
-        return self.test_home_dates("穿搭")
-
-    def test_meal_dates(self):
-        return self.test_home_dates("饮食")
+        self.expect(present=(self.month_label(self.outfit_date("iosqa-outfit-7")), "照片未同步"))
+        return {"photo_count": count, "independent_dates": True}
 
     def run_checks(self, groups):
         try:
@@ -850,7 +934,7 @@ class RefinementQa(UiQa):
                 self.check("synthetic-sync-idle-and-success", self.test_sync_idle_and_success)
                 self.check("synthetic-sync-failure-light-and-dark", self.test_sync_failure_state)
             if "dates" in groups:
-                self.check("outfit-previous-next-and-date-picker", self.test_outfit_dates)
+                self.check("outfit-months-and-day-groups", self.test_outfit_months)
             if "dates" in groups or "mealdate" in groups:
                 self.check("meal-previous-next-and-date-picker", self.test_meal_dates)
             if "dates" in groups:

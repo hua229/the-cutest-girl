@@ -214,10 +214,11 @@ def make_fixture(schema: dict, device_id: str, day: dt.date) -> tuple[dict, dict
         result.update(values)
         records[table].append(result)
 
-    # A scrollable day, a different adjacent day, and a missing photo across a month boundary.
-    yesterday = day - dt.timedelta(days=1)
+    # Three groups in one month, including an odd row, plus a missing photo last month.
+    adjacent = day.replace(day=day.day - 1 if day.day > 1 else 2)
+    other = day.replace(day=day.day - 2 if day.day > 2 else 3)
     previous_month = day.replace(day=1) - dt.timedelta(days=2)
-    for index, outfit_day in enumerate((day, yesterday, day, day, day, day, day, previous_month)):
+    for index, outfit_day in enumerate((day, adjacent, day, other, other, other, other, previous_month)):
         name = MISSING_PHOTO if index == 7 else f"iosqa_outfit_{index}.png"
         if index != 7:
             photos[name] = gradient_png(index)
