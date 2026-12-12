@@ -40,15 +40,11 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.scale
 import android.view.HapticFeedbackConstants
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
@@ -56,11 +52,12 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.thecutestgirl.app.ui.theme.PinkSoft
+import com.thecutestgirl.app.ui.theme.TextPrimary
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import com.thecutestgirl.app.ui.theme.appPalette
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -75,13 +72,10 @@ data class GlassTab(
     val iconSelected: ImageVector
 )
 
-/**
- * 液态滑块静止时的尺寸。
- * 滑块回到「只包住图标」的尺寸 84×48dp，栏高 56dp——
- * 两者只差 8dp，视觉上是同一体量的两块玻璃，而不是「一块大板 + 一个小块」。
- */
-/** 玻璃本体基准高度；大字体时适当增长。 */
-private val BarGlassHeight = 72.dp
+// 只缩小可见玻璃，保留原 80dp 热区和 Scaffold 的底部留白。
+private val BarGlassHeight = 60.dp
+private val BarTouchHeight = 80.dp
+private val LabelSpacing = 2.dp
 
 /** 滑块最大拉伸比例（液态形变上限） */
 private const val MAX_STRETCH = 0.30f
@@ -93,17 +87,7 @@ private const val RUBBER_BAND = 0.16f
 /** 形变的速度敏感度：手指越快，滑块被拉得越长 */
 private const val VELOCITY_FULL = 2400f
 
-/**
- * 液态玻璃（liquid glass）底部导航栏——全 APP 唯一保留的玻璃材质（v3.0）。
- *
- * 视觉：
- * - 玻璃体：Haze 实时模糊背后滚过的内容 + 顶部镜面高光 + 底部内阴影 + 上亮下暗的折射描边
- * - 滑块：粉色糖浆质感（主色 16%~22%），随手指速度被「拉长变薄」，像一滴被拉扯的液体
- *
- * 交互：
- * - 点按：直接切 tab（无 ripple）
- * - 长按并拖动：滑块脱离吸附，跟随手指在 tab 之间连续滑动，松手弹性吸附
- */
+/** 点按切页，或长按拖动图案背后的淡粉滑块，松手时吸附到目标标签。 */
 @Composable
 fun GlassBottomBar(
     hazeState: HazeState,
@@ -112,15 +96,9 @@ fun GlassBottomBar(
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val scheme = MaterialTheme.colorScheme
+    val labelStyle = MaterialTheme.typography.labelSmall
     val scope = rememberCoroutineScope()
     val view = LocalView.current
-
-    // 选中块及玻璃边缘随浅深主题变化，图标材质保持一致。
-    val palette = appPalette
-    val pillBody = palette.pillBody
-    val pillHighlight = palette.pillHighlight
-    val pillEdge = palette.pillEdge
 
     val selectedIndex = tabs.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
     val lastIndex = (tabs.size - 1).coerceAtLeast(0)
@@ -157,11 +135,12 @@ fun GlassBottomBar(
         contentAlignment = Alignment.Center
     ) {
         val fontScale = LocalDensity.current.fontScale
-        val barHeight = BarGlassHeight + (12.dp * (fontScale - 1f).coerceIn(0f, 1f))
-        val touchHeight = barHeight + 8.dp
+        val extraHeight = 12.dp * (fontScale - 1f).coerceIn(0f, 1f)
+        val barHeight = BarGlassHeight + extraHeight
+        val touchHeight = BarTouchHeight + extraHeight
+        val labelHeight = with(LocalDensity.current) { labelStyle.lineHeight.toDp() }
         val barWidth = minOf(maxWidth, 360.dp)
         Box(
-            // 可点区：宽 = 单格宽 × tab 数、高 = 64dp（比玻璃高 8dp）
             modifier = Modifier
                 .width(barWidth)
                 .height(touchHeight)
@@ -220,29 +199,20 @@ fun GlassBottomBar(
                     .align(Alignment.Center)
                     .fillMaxWidth()
                     .height(barHeight)
-                    .glassMaterial(
-                        hazeState = hazeState,
-                        cornerRadius = barHeight / 2,
-                        blurRadius = GlassBlurRadius,
-                        noise = GlassNoise
-                    )
+                    .glassMaterial(hazeState)
                     .drawBehind {
                         drawLiquidSlider(
                             tabCount = currentTabs.size,
                             sliderPos = if (dragging) dragPos else settlePos.value,
                             squish = if (dragging) dragSquish else settleSquish.value,
-                            body = pillBody,
-                            highlight = pillHighlight,
-                            edge = pillEdge
+                            iconCenterY = (size.height - (labelHeight + LabelSpacing).toPx()) / 2f
                         )
                     }
             )
-            // 图标层与热区：与玻璃并列，这样热区能高于玻璃 8dp，且不挡滑块绘制
+            // 独立的前景层占满热区，图案始终使用原始资源和颜色。
             Row(modifier = Modifier.fillMaxSize().selectableGroup()) {
                 tabs.forEach { tab ->
                     val selected = tab.route == currentRoute
-                    val target = if (selected) 1f else 0.95f
-                    val labelColor = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant
                     val interactionSource = remember { MutableInteractionSource() }
                     val focused by interactionSource.collectIsFocusedAsState()
                     Box(
@@ -263,18 +233,17 @@ fun GlassBottomBar(
                                 modifier = Modifier
                                     .matchParentSize()
                                     .padding(horizontal = 8.dp, vertical = 10.dp)
-                                    .border(2.dp, scheme.onSurface, CircleShape)
+                                    .border(2.dp, TextPrimary, CircleShape)
                             )
                         }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(LabelSpacing)) {
                             ArtworkIcon(
                                 imageVector = tab.icon,
                                 contentDescription = null,
-                                tint = labelColor,
-                                modifier = Modifier.size(28.dp).scale(target)
+                                modifier = Modifier.size(28.dp)
                             )
-                            Text(tab.label, style = MaterialTheme.typography.labelSmall,
-                                color = labelColor,
+                            Text(tab.label, style = labelStyle,
+                                color = GlassSecondary,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
@@ -341,53 +310,18 @@ private fun DrawScope.drawLiquidSlider(
     tabCount: Int,
     sliderPos: Float,
     squish: Float,
-    body: Color,
-    highlight: Color,
-    edge: Color
+    iconCenterY: Float
 ) {
     if (tabCount <= 0) return
     val itemWidth = size.width / tabCount
     val centerX = itemWidth * (sliderPos + 0.5f)
 
-    val baseW = itemWidth - 12.dp.toPx()
-    val baseH = size.height - 8.dp.toPx()
-    // 拉长变薄：横向 +30%，纵向 -20%（squish = 1 时到上限）
-    val w = baseW * (1f + MAX_STRETCH * squish)
-    val h = baseH * (1f - MAX_SQUASH * squish)
-    val left = centerX - w / 2f
-    val top = (size.height - h) / 2f
-    // 圆角随拉伸变尖，像被拉扯的液滴
-    val r = (h / 2f) * (1f - 0.22f * squish)
-
-    // 一层更淡更大的底，充当滑块在玻璃上的投影
+    val width = minOf(52.dp.toPx(), itemWidth * 0.65f) * (1f + MAX_STRETCH * squish)
+    val height = 30.dp.toPx() * (1f - MAX_SQUASH * squish)
     drawRoundRect(
-        color = body.copy(alpha = body.alpha * 0.55f),
-        topLeft = Offset(left - 2.dp.toPx(), top + 2.dp.toPx()),
-        size = Size(w + 4.dp.toPx(), h),
-        cornerRadius = CornerRadius(r, r)
-    )
-    drawRoundRect(
-        color = body,
-        topLeft = Offset(left, top),
-        size = Size(w, h),
-        cornerRadius = CornerRadius(r, r)
-    )
-    // 顶部一层极淡的高光，让粉色块看起来是糖浆而不是平涂
-    drawRoundRect(
-        brush = Brush.linearGradient(
-            colors = listOf(highlight, Color.Transparent),
-            start = Offset(left, top),
-            end = Offset(left, top + h * 0.75f)
-        ),
-        topLeft = Offset(left, top),
-        size = Size(w, h),
-        cornerRadius = CornerRadius(r, r)
-    )
-    drawRoundRect(
-        color = edge,
-        topLeft = Offset(left, top),
-        size = Size(w, h),
-        cornerRadius = CornerRadius(r, r),
-        style = Stroke(width = 1.dp.toPx())
+        color = PinkSoft,
+        topLeft = Offset(centerX - width / 2f, iconCenterY - height / 2f),
+        size = Size(width, height),
+        cornerRadius = CornerRadius(height / 2f)
     )
 }

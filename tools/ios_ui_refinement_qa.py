@@ -159,23 +159,19 @@ class RefinementQa(UiQa):
             "date_controls": {},
         }
         controls = geometry["date_controls"]
-        if name == "穿搭":
-            month = next((label for label in self.texts(root) if re.fullmatch(r"\d{4}年\d+月", label)), None)
-            require(month, "The outfit month is not visible in the fixed header")
-            for label in (month, "上个月", "下个月"):
-                controls[label] = bounds(named(label, action=True))
-            for node in root.iter("node"):
-                label = node.get("content-desc", "")
-                if re.fullmatch(r"\d{4}年\d+月\d+日", label):
-                    action = action_for(node)
-                    if action is not None and inside(bounds(action)) and bounds(action)[3] < height // 2:
-                        controls[label] = bounds(action)
-            require(any(re.fullmatch(r"\d{4}年\d+月\d+日", label) for label in controls),
-                    "The outfit date strip is not visibly interactive")
-        elif name == "饮食":
-            label = f"{self.fixture_day.month}月{self.fixture_day.day}日 星期" + "一二三四五六日"[self.fixture_day.weekday()]
-            for item in (label, "前一天", "后一天"):
-                controls[item] = bounds(named(item, action=True))
+        if name in ("穿搭", "饮食"):
+            day = next((text for text in self.texts(root) if re.fullmatch(r"\d+月\d+日 周[一二三四五六日]", text)), None)
+            require(day, "Missing single-line date on " + name)
+            shortcut = "回到今天" if self.has_label(root, "回到今天") else "今天"
+            for item in ("前一天", day, shortcut, "后一天"):
+                controls[item] = bounds(named(item, action=item != "今天"))
+            row = list(controls.values())
+            minimum = round(48 * self.original["density"] / 160) - 1
+            for item, (left, top, right, bottom) in controls.items():
+                if item != "今天":
+                    require(right - left >= minimum and bottom - top >= minimum, "Small hit area: " + item)
+            require(all(a[2] <= b[0] for a, b in zip(row, row[1:])), "Date hit areas overlap")
+            require(max(r[1] for r in row) < min(r[3] for r in row), "Date controls wrap to another line")
         rectangles = [geometry["title"]["bounds"], *geometry["actions"].values(), *controls.values()]
         geometry["bottom"] = max(rectangle[3] for rectangle in rectangles)
         return geometry
@@ -590,13 +586,12 @@ class RefinementQa(UiQa):
                 "delete_action_present": deletion, "saved_or_deleted": False}
 
     def tap_record_author(self, author):
-        # The same person's name can also appear as the reply author on MY card.
-        # Select a card whose first presented text is its uploader, not an
-        # arbitrary occurrence of the name in a comment farther down the card.
+        # A partner can also be the reply author on my card. For these seeded
+        # meals the uploader follows the note and precedes the reply name.
         for attempt in range(9):
             root, _ = self.dump()
             parents = self.parents(root)
-            viewport = self.interactive_viewport()
+            viewport = self.fixed_content_viewport(root, "饮食", "meal-author")
             for leaf in root.iter("node"):
                 if leaf.get("text") != author:
                     continue
@@ -605,7 +600,7 @@ class RefinementQa(UiQa):
                     card = parents[card]
                 text = self.texts(card)
                 x, y = center(leaf)
-                if card.get("clickable") == "true" and text and text[0] == author and \
+                if card.get("clickable") == "true" and len(text) >= 2 and text[1] == author and \
                         viewport[0] <= x <= viewport[2] and viewport[1] <= y <= viewport[3]:
                     self.tap_node(leaf)
                     return
@@ -650,7 +645,7 @@ class RefinementQa(UiQa):
                 break
             time.sleep(0.2)
         require(restored == first_bounds, "Title tap did not return the first date group to its original position")
-        return {"fixed_header": before, "month_and_date_strip_always_visible": True,
+        return {"fixed_header": before, "date_row_always_visible": True,
                 "first_date_group": first_label, "first_group_bounds": first_bounds, "title_returned_to_top": True}
 
     def test_notification(self):
@@ -658,7 +653,7 @@ class RefinementQa(UiQa):
         self.home("饮食")
         previous_month = self.fixture_day.replace(day=1) - dt.timedelta(days=1)
         self.notify("outfit", previous_month, "iosqa-notification-empty-date")
-        self.expect(present=(f"{previous_month.year}年{previous_month.month}月",))
+        self.expect(present=(self.day_label(previous_month),))
         self.snapshot("notification-cross-month-outfit")
         event = next(row for row in self.fixture["events"] if row["id"] == "iosqa-moment-text")
         self.notify("event", event["date"], event["id"])
@@ -667,78 +662,62 @@ class RefinementQa(UiQa):
         return {"outfit_month": previous_month.strftime("%Y-%m"), "event_target": event["id"],
                 "delivery": "Activity intent extras; no network notification requested"}
 
-    def test_outfit_dates(self):
+    @staticmethod
+    def day_label(day):
+        return f"{day.month}月{day.day}日 周" + "一二三四五六日"[day.weekday()]
+
+    def test_home_dates(self, name):
         self.normal("light")
-        self.fixture_home("穿搭")
-        first = self.fixture_day.replace(day=1)
-        previous = first - dt.timedelta(days=1)
-        label = lambda day: f"{day.year}年{day.month}月"
-        self.tap("上个月")
-        self.expect(present=(label(previous),))
-        self.tap("下个月")
-        self.expect(present=(label(first),))
-        tree, _ = self.dump()
-        day_labels = list(dict.fromkeys(node.get("content-desc", "") for node in tree.iter("node")
-                                      if re.fullmatch(rf"{first.year}年{first.month}月\d+日", node.get("content-desc", ""))))
-        day_label = None
-        day_bounds = None
-        min_width = round(48 * self.original["density"] / 160)
-        for value in day_labels:
-            if self.selected(value):
-                continue
-            try:
-                rectangle = bounds(self.control(value))
-            except AssertionError:
-                continue
-            if rectangle[2] - rectangle[0] < min_width:
-                continue
-            day_label = value
-            day_bounds = rectangle
-            break
-        require(day_label, "Date strip has no visible alternative day")
-        self.tap(day_label)
-        require(self.selected(day_label), "Date strip did not select the requested full date")
-        require(bounds(self.control(day_label, clickable=False)) == day_bounds,
-                "A fully visible date moved after selection")
-        self.snapshot("outfit-date-strip-selected")
-        self.tap(label(first))
-        self.expect(present=("选择月份", "确定", "取消"))
-        if previous.year < first.year:
-            self.tap("上一年")
-        self.tap(f"{previous.month}月")
+        self.fixture_home(name)
+        day = self.fixture_day
+        label = self.day_label
+        today = dt.date.fromisoformat(self.shell("date", "+%F").strip())
+        # The outfit query is monthly; a meal query should return no records tomorrow.
+        following = day + dt.timedelta(days=1)
+        self.tap("后一天")
+        empty = ("记早餐", "记午餐", "记晚餐") if name == "饮食" else ()
+        self.expect(present=(label(following), *empty))
+        self.tap("前一天")
+        self.expect(present=(label(day), "餐食照片" if name == "饮食" else "穿搭照片"))
+        before = self.header_geometry(name)["date_controls"]
+        self.tap(label(day))
+        tree = self.expect(present=("确定", "取消"))
+        self.snapshot("outfit-calendar" if name == "穿搭" else "meal-calendar")
+        # Select a real day cell in the current calendar (English or Chinese system locale).
+        pick = next(day.replace(day=n) for n in (1, 2, 3) if day.replace(day=n) not in (day, today))
+        english = f"{pick.strftime('%B')} {pick.day}, {pick.year}"
+        chinese = f"{pick.year}年{pick.month}月{pick.day}日"
+        cell = next((node for node in tree.iter("node") if any(
+            english in value or chinese in value for value in (node.get("text", ""), node.get("content-desc", ""))
+        )), None)
+        require(cell is not None, "Calendar has no matching day cell")
+        self.tap_node(cell)
         self.tap("确定")
-        self.expect(present=(label(previous),))
-        self.snapshot("outfit-month-picker-applied")
-        return {"previous_next_month": True, "date_strip_selected": day_label,
-                "month_picker_applied": previous.strftime("%Y-%m")}
+        self.expect(present=(label(pick), "回到今天", *empty))
+        after = self.header_geometry(name)["date_controls"]
+        require(before["前一天"] == after["前一天"] and before["后一天"] == after["后一天"],
+                "Date controls moved when the shortcut changed")
+        if name == "穿搭" and pick.day == 1:
+            self.tap("前一天")
+            previous = pick - dt.timedelta(days=1)
+            month_rows = [row for row in self.fixture["outfits"] if row["date"].startswith(previous.strftime("%Y-%m"))]
+            self.expect(present=(label(previous), "穿搭照片" if month_rows else "暂无穿搭"))
+            self.tap("后一天")
+            self.expect(present=(label(pick), "穿搭照片"))
+        self.tap("回到今天")
+        self.expect(present=(label(today), "今天"), absent=("回到今天",))
+        self.tap(label(today))
+        self.expect(present=("确定", "取消"))
+        self.tap("取消")
+        self.expect(present=(label(today),))
+        return {"previous_next_day": True, "calendar_pick": str(pick), "returned_date": str(today),
+                "today_controls": self.header_geometry(name)["date_controls"], "other_date_controls": after}
+
+    def test_outfit_dates(self):
+        return self.test_home_dates("穿搭")
 
     def test_meal_dates(self):
-        self.normal("light")
-        self.fixture_home("饮食")
-        def label(day):
-            return f"{day.month}月{day.day}日 星期" + "一二三四五六日"[day.weekday()]
-        following = self.fixture_day + dt.timedelta(days=1)
-        self.tap("后一天")
-        self.expect(present=(label(following), "回到今天", "记早餐", "记午餐", "记晚餐"))
-        _, picker_top, _, picker_bottom = bounds(self.control(label(following)))
-        today = bounds(self.control("回到今天"))
-        require(picker_bottom <= today[1], "The picker and quick return still overlap")
-        self.tap("回到今天")
-        device_day = dt.date.fromisoformat(self.shell("date", "+%F").strip())
-        self.expect(present=(label(device_day), "今天"), absent=("回到今天",))
-        _, today_picker_top, _, today_picker_bottom = bounds(self.control(label(device_day)))
-        require((today_picker_top, today_picker_bottom) == (picker_top, picker_bottom),
-                "The date picker moved vertically when jumping to today")
-        self.notify("meal", following)
-        self.tap("前一天")
-        self.expect(present=(label(self.fixture_day),))
-        self.tap(label(self.fixture_day))
-        self.expect(present=("确定", "取消"))
-        self.snapshot("meal-date-picker")
-        self.tap("取消")
-        self.expect(present=(label(self.fixture_day),))
-        return {"previous_next_day": True, "returned_date": self.fixture_day.isoformat(),
-                "date_picker_cancel_retained_date": True}
+        return self.test_home_dates("饮食")
 
     def run_checks(self, groups):
         try:
@@ -771,7 +750,7 @@ class RefinementQa(UiQa):
                 self.check("synthetic-sync-idle-and-success", self.test_sync_idle_and_success)
                 self.check("synthetic-sync-failure-light-and-dark", self.test_sync_failure_state)
             if "dates" in groups:
-                self.check("outfit-month-picker-and-date-strip", self.test_outfit_dates)
+                self.check("outfit-previous-next-and-date-picker", self.test_outfit_dates)
             if "dates" in groups or "mealdate" in groups:
                 self.check("meal-previous-next-and-date-picker", self.test_meal_dates)
         except KeyboardInterrupt:

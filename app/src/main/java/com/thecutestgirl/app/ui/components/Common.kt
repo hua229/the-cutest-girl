@@ -11,9 +11,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -38,29 +36,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.CheckCircleOutline
 import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.CloudQueue
-import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.PhotoCamera
@@ -75,7 +61,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.Surface
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.graphics.SolidColor
@@ -109,20 +94,21 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.thecutestgirl.app.data.PhotoStore
 import com.thecutestgirl.app.ui.theme.DateNumberStyle
+import com.thecutestgirl.app.ui.theme.PinkInk
+import com.thecutestgirl.app.ui.theme.TextPrimary
 import com.thecutestgirl.app.ui.theme.EmptyTitleStyle
 import com.thecutestgirl.app.ui.theme.SuccessGreen
-import com.thecutestgirl.app.ui.theme.WarningAmber
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -134,7 +120,6 @@ import java.io.File
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.YearMonth
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
@@ -305,270 +290,87 @@ fun PartnerMark(name: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** 日期或月份选择、前后切换及可选的返回操作。 */
+/** 穿搭、饮食共用布局。选中的日期由各页自己的 ViewModel 管理。 */
 @Composable
 fun DateNavRow(
-    label: String,
-    pickerActionLabel: String,
-    onLabelClick: () -> Unit,
-    onPrev: () -> Unit,
-    onNext: () -> Unit,
-    prevContentDescription: String,
-    nextContentDescription: String,
-    modifier: Modifier = Modifier,
-    subLabel: String? = null,
-    onSubLabelClick: (() -> Unit)? = null
+    date: LocalDate,
+    onDateChange: (LocalDate) -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val scheme = MaterialTheme.colorScheme
-    Column(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+    val today = rememberToday()
+    var pickerOpen by rememberSaveable { mutableStateOf(false) }
+    if (pickerOpen) {
+        AppDatePickerDialog(
+            initial = date,
+            onPick = { pickerOpen = false; onDateChange(it) },
+            onDismiss = { pickerOpen = false }
+        )
+    }
+    Row(
+        modifier = modifier.fillMaxWidth().heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onPrev, modifier = Modifier.size(48.dp)) {
-                ArtworkIcon(Icons.Outlined.ChevronLeft, contentDescription = prevContentDescription,
-                    modifier = Modifier.size(20.dp))
+        IconButton(onClick = { onDateChange(date.minusDays(1)) }, modifier = Modifier.size(48.dp)) {
+            ArtworkIcon(Icons.Outlined.ChevronLeft, "前一天", tint = TextPrimary, modifier = Modifier.size(22.dp))
+        }
+        BoxWithConstraints(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            val density = LocalDensity.current
+            val measurer = rememberTextMeasurer()
+            val actionStyle = MaterialTheme.typography.labelMedium
+            val arrowSize = 18.dp
+            // 按双位月日和完整快捷操作预留空间，切换日期时字号不跳动。
+            // 仅在放不下时同步缩小文字，四个点击区域保持独立。
+            val scale = remember(maxWidth, density, measurer, actionStyle) {
+                val dateWidth = measurer.measure("12月28日 周四", DateNumberStyle).size.width
+                val actionWidth = measurer.measure("回到今天", actionStyle).size.width
+                val available = with(density) { (maxWidth - arrowSize - 20.dp).toPx() }
+                (available / (dateWidth + actionWidth)).coerceIn(0.1f, 1f)
             }
-            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            val dateSize = with(density) { (DateNumberStyle.fontSize.toPx() * scale).toSp() }
+            val actionSize = with(density) { (actionStyle.fontSize.toPx() * scale).toSp() }
+            val weekday = date.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.CHINESE)
+            val isToday = date == today
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Row(
-                    modifier = Modifier.heightIn(min = 48.dp)
-                        .clip(CircleShape)
-                        .background(scheme.surfaceVariant)
-                        .clickable(role = Role.Button, onClickLabel = pickerActionLabel, onClick = onLabelClick)
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f, fill = false).heightIn(min = 48.dp)
+                        .clickable(role = Role.Button, onClickLabel = "选择日期") { pickerOpen = true }
+                        .padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        label,
-                        modifier = Modifier.weight(1f, fill = false),
+                        "${date.toCnShort()} $weekday",
                         style = DateNumberStyle,
-                        color = scheme.onSurface,
-                        maxLines = 2,
-                        textAlign = TextAlign.Center,
-                        overflow = TextOverflow.Ellipsis
+                        fontSize = dateSize,
+                        color = TextPrimary,
+                        maxLines = 1,
+                        softWrap = false
                     )
-                    ArtworkIcon(Icons.Outlined.ExpandMore, contentDescription = null,
-                        tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                    ArtworkIcon(Icons.Outlined.ExpandMore, null, tint = GlassSecondary,
+                        modifier = Modifier.size(arrowSize))
                 }
-            }
-            IconButton(onClick = onNext, modifier = Modifier.size(48.dp)) {
-                ArtworkIcon(Icons.Outlined.ChevronRight, contentDescription = nextContentDescription,
-                    modifier = Modifier.size(20.dp))
-            }
-        }
-        if (!subLabel.isNullOrBlank()) {
-            Spacer(Modifier.height(4.dp))
-            if (onSubLabelClick != null) {
-                SoftCapsuleButton(onClick = onSubLabelClick) {
-                    Text(subLabel, style = MaterialTheme.typography.labelSmall, color = scheme.primary)
-                }
-            } else {
                 Box(
-                    modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+                    modifier = Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp)
+                        .then(if (isToday) Modifier else Modifier.clickable(role = Role.Button) {
+                            onDateChange(today)
+                        })
+                        .padding(horizontal = 4.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(subLabel, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
-                }
-            }
-        }
-    }
-}
-
-/**
- * 横向日期条：一个月里的每一天一个 chip，可横向滚动切换、点击选中。
- * - 选中：玫瑰色底 + 对应高对比文字
- * - 今天：未选中时给一圈主色描边
- * - 有记录：数字下方一个主色小圆点（一眼看出哪天记过）
- * 选中项已完整可见时保持当前位置。
- */
-@Composable
-fun DayStrip(
-    month: YearMonth,
-    daysWithPhotos: Set<LocalDate>,
-    selected: LocalDate,
-    today: LocalDate,
-    onSelect: (LocalDate) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val scheme = MaterialTheme.colorScheme
-    val days = remember(month) { (1..month.lengthOfMonth()).map { month.atDay(it) } }
-    val listState = rememberLazyListState()
-    val dayShape = RoundedCornerShape(12.dp)
-
-    LaunchedEffect(month, selected) {
-        val index = days.indexOf(selected)
-        if (index < 0) return@LaunchedEffect
-
-        val layout = listState.layoutInfo
-        val item = layout.visibleItemsInfo.firstOrNull { it.key == selected.toString() }
-        when {
-            item == null -> listState.animateScrollToItem(index)
-            item.offset < layout.viewportStartOffset ->
-                listState.animateScrollBy((item.offset - layout.viewportStartOffset).toFloat())
-            item.offset + item.size > layout.viewportEndOffset ->
-                listState.animateScrollBy((item.offset + item.size - layout.viewportEndOffset).toFloat())
-            else -> Unit
-        }
-    }
-
-    LazyRow(
-        state = listState,
-        modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 20.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        items(items = days, key = { it.toString() }) { day ->
-            val isSelected = day == selected
-            val isToday = day == today
-            val hasPhoto = day in daysWithPhotos
-            val textColor = when {
-                isSelected -> scheme.onPrimaryContainer
-                isToday -> scheme.primary
-                else -> scheme.onSurface
-            }
-            Column(
-                modifier = Modifier
-                    .width(48.dp)
-                    .clip(dayShape)
-                    .background(
-                        if (isSelected) scheme.primaryContainer else Color.Transparent
-                    )
-                    .then(
-                        if (isToday && !isSelected) {
-                            Modifier.border(
-                                width = 1.dp,
-                                color = scheme.primary.copy(alpha = 0.55f),
-                                shape = dayShape
-                            )
-                        } else Modifier
-                    )
-                    .selectable(
-                        selected = isSelected,
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = { onSelect(day) },
-                        role = Role.Tab
-                    )
-                    .semantics {
-                        contentDescription = day.toCnFull()
-                        stateDescription = buildList {
-                            if (isToday) add("今天")
-                            if (hasPhoto) add("有记录")
-                        }.joinToString("，")
-                    }
-                    .padding(vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    "${day.dayOfMonth}",
-                    style = DateNumberStyle,
-                    color = textColor
-                )
-                Text(
-                    day.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.CHINESE),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (isSelected) scheme.onPrimaryContainer else scheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(4.dp))
-                Box(
-                    modifier = Modifier
-                        .size(4.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (hasPhoto) {
-                                (if (isSelected) scheme.onPrimaryContainer else scheme.primary).copy(alpha = 0.7f)
-                            } else Color.Transparent
-                        )
-                )
-            }
-        }
-    }
-}
-
-// ---------- 月份选择弹窗：年份切换 + 3×4 月份网格 ----------
-@Composable
-fun AppMonthPickerDialog(
-    initial: YearMonth,
-    minYear: Int,
-    maxYear: Int,
-    onPick: (YearMonth) -> Unit,
-    onDismiss: () -> Unit
-) {
-    var year by remember { mutableStateOf(initial.year) }
-    var month by remember { mutableStateOf(initial.monthValue) }
-    val scheme = MaterialTheme.colorScheme
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            MatchDialogSystemBars()
-            Text("选择月份", style = MaterialTheme.typography.titleMedium)
-        },
-        text = {
-            Column {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = { if (year > minYear) year-- },
-                        enabled = year > minYear
-                    ) {
-                        ArtworkIcon(Icons.Outlined.ChevronLeft, contentDescription = "上一年")
-                    }
                     Text(
-                        "${year}年",
-                        style = MaterialTheme.typography.titleMedium,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.weight(1f)
+                        if (isToday) "今天" else "回到今天",
+                        style = actionStyle,
+                        fontSize = actionSize,
+                        color = if (isToday) GlassSecondary else PinkInk,
+                        maxLines = 1,
+                        softWrap = false
                     )
-                    IconButton(
-                        onClick = { if (year < maxYear) year++ },
-                        enabled = year < maxYear
-                    ) {
-                        ArtworkIcon(Icons.Outlined.ChevronRight, contentDescription = "下一年")
-                    }
-                }
-                Spacer(Modifier.height(16.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (row in 0..3) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            for (col in 0..2) {
-                                val m = row * 3 + col + 1
-                                val selected = m == month
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 48.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .then(
-                                            if (selected) {
-                                                Modifier.background(scheme.primary.copy(alpha = 0.18f))
-                                            } else Modifier
-                                        )
-                                        .clickable { month = m }
-                                        .padding(vertical = 8.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        "${m}月",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = if (selected) scheme.primary else scheme.onSurface,
-                                        textAlign = TextAlign.Center
-                                    )
-                                }
-                            }
-                        }
-                    }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = { onPick(YearMonth.of(year, month)) }) { Text("确定") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
-    )
+        }
+        IconButton(onClick = { onDateChange(date.plusDays(1)) }, modifier = Modifier.size(48.dp)) {
+            ArtworkIcon(Icons.Outlined.ChevronRight, "后一天", tint = TextPrimary, modifier = Modifier.size(22.dp))
+        }
+    }
 }
 
 // ---------- 日历选日期弹窗 ----------
@@ -726,14 +528,26 @@ fun PhotoSyncPlaceholder(
     failed: Boolean,
     onRetry: (() -> Unit)?,
     modifier: Modifier = Modifier
+) = PhotoPlaceholder(
+    status = if (failed) "照片同步失败" else "照片未同步",
+    retryLabel = "重新同步",
+    onRetry = onRetry,
+    modifier = modifier
+)
+
+@Composable
+internal fun PhotoPlaceholder(
+    status: String,
+    retryLabel: String,
+    onRetry: (() -> Unit)?,
+    modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
-    val status = if (failed) "照片同步失败" else "照片未同步"
     Box(
         modifier = modifier
             .background(scheme.surfaceVariant)
             .then(if (onRetry != null) Modifier.clickable(
-                role = Role.Button, onClickLabel = "重新同步", onClick = onRetry
+                role = Role.Button, onClickLabel = retryLabel, onClick = onRetry
             ) else Modifier)
             .semantics { stateDescription = status },
         contentAlignment = Alignment.Center
@@ -766,7 +580,8 @@ fun PhotoImage(
     file: File,
     contentDescription: String?,
     modifier: Modifier = Modifier,
-    contentScale: ContentScale = ContentScale.Crop
+    contentScale: ContentScale = ContentScale.Crop,
+    onLoadError: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     AsyncImage(
@@ -777,6 +592,7 @@ fun PhotoImage(
             .build(),
         contentDescription = contentDescription,
         contentScale = contentScale,
+        onError = { onLoadError?.invoke() },
         modifier = modifier
     )
 }

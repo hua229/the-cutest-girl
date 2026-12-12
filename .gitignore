@@ -1,19 +1,13 @@
-*.iml
-.gradle
-/local.properties
-/.idea
-.DS_Store
-/build
-/app/build
-/captures
-.externalNativeBuild
-.cxx
-/.verification
-/.android
-/emulator-test*.log
+# Local verification, emulator state and Python tools
+/.verification/
+/.android/
+/tmp/
+__pycache__/
+*.py[cod]
 
-/tmp
-/.kotlin
+# Editors and OS metadata
+*.iml
+.DS_Store
 
 # Local credentials and signing material
 /.signing/
@@ -25,7 +19,7 @@
 *.p12
 *.pfx
 
-# Additional Android build and IDE files
+# Android build and IDE files
 .gradle/
 build/
 .kotlin/

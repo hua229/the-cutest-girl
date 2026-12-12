@@ -10,7 +10,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -22,11 +21,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -42,22 +38,17 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.thecutestgirl.app.R
+import com.thecutestgirl.app.ui.theme.CardWhite
 import com.thecutestgirl.app.ui.theme.PinkInk
-import com.thecutestgirl.app.ui.theme.PinkSoft
 import com.thecutestgirl.app.ui.theme.TextPrimary
 import com.thecutestgirl.app.ui.theme.appPalette
 import dev.chrisbanes.haze.HazeState
@@ -72,12 +63,6 @@ internal const val UiSpringStiffness = 420f
 
 /** FAB 与底部导航栏之间的安全间距（8 的倍数） */
 val FabNavSpacing = 16.dp
-
-/** 玻璃材质统一参数（底部液态导航栏） */
-internal val GlassBlurRadius = 32.dp
-internal const val GlassNoise = 0.06f
-
-/** 深色主题下投影不参与层次：边界由「表面明度差 + 1dp 半透边框 + 内发光」承担 */
 
 // ---------------- 玻璃面板：卡片 / 容器的唯一材质 ----------------
 
@@ -215,7 +200,6 @@ fun FloatingTopBar(
     onClick: (() -> Unit)? = null,
     dateContent: (@Composable ColumnScope.() -> Unit)? = null
 ) {
-    val scheme = MaterialTheme.colorScheme
     val settingsColors = IconButtonDefaults.iconButtonColors(contentColor = TextPrimary)
     val addColors = IconButtonDefaults.iconButtonColors(contentColor = PinkInk)
 
@@ -223,9 +207,9 @@ fun FloatingTopBar(
         modifier = modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 4.dp)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                .homeCapsule(hazeState, scheme.background)
-                .padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                .glassMaterial(hazeState)
+                .padding(start = 20.dp, end = 8.dp, top = 2.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
@@ -252,48 +236,46 @@ fun FloatingTopBar(
             }
         }
 
-        Spacer(Modifier.height(8.dp))
         if (dateContent != null) {
-            // 浅深主题都用浅色玻璃，日期控件使用对应的深色文字。
-            MaterialTheme(
-                colorScheme = scheme.copy(
-                    onSurface = TextPrimary,
-                    onSurfaceVariant = Color(0xFF303039),
-                    surfaceVariant = Color(0xFFF0EDF0).copy(alpha = 0.62f),
-                    primary = Color(0xFF50253A),
-                    primaryContainer = PinkSoft,
-                    onPrimaryContainer = PinkInk
-                )
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth()
-                        .homeCapsule(hazeState, scheme.background)
-                        .padding(horizontal = 4.dp, vertical = 6.dp),
-                    content = dateContent
-                )
-            }
+            Spacer(Modifier.height(6.dp))
+            Column(
+                modifier = Modifier.fillMaxWidth().glassMaterial(hazeState),
+                content = dateContent
+            )
         }
     }
 }
 
-private fun Modifier.homeCapsule(hazeState: HazeState, backdropColor: Color): Modifier {
-    val shape = RoundedCornerShape(28.dp)
-    val glass = Color(0xFFFFF9F6)
-    return clip(shape)
+// 叠在深色照片上时，白玻璃上的辅助文字仍需保持对比度。
+internal val GlassSecondary = TextPrimary.copy(alpha = 0.78f)
+
+/** 上下栏只模糊背后的列表。前景文字、操作图标和滑块保持清晰。 */
+@Composable
+internal fun Modifier.glassMaterial(hazeState: HazeState): Modifier {
+    val backdrop = MaterialTheme.colorScheme.background
+    return shadow(
+        elevation = 3.dp,
+        shape = CircleShape,
+        clip = false,
+        ambientColor = TextPrimary.copy(alpha = 0.12f),
+        spotColor = TextPrimary.copy(alpha = 0.16f)
+    )
+        .clip(CircleShape)
         .hazeChild(state = hazeState) {
-            backgroundColor = backdropColor
-            blurRadius = 12.dp
-            noiseFactor = 0f
-            tints = listOf(HazeTint(glass.copy(alpha = 0.62f)))
-            fallbackTint = HazeTint(glass.copy(alpha = 0.88f))
+            backgroundColor = backdrop
+            blurRadius = 30.dp
+            noiseFactor = 0.01f
+            tints = listOf(HazeTint(CardWhite.copy(alpha = 0.78f)))
+            // 无背景模糊时提高遮盖度，避免滚过的正文透出字形。
+            fallbackTint = HazeTint(CardWhite.copy(alpha = 0.99f))
         }
-        .border(0.75.dp, Color(0xAADED4D5), shape)
+        .border(0.5.dp, CardWhite.copy(alpha = 0.54f), CircleShape)
 }
 
 // ---------------- 按钮 ----------------
 
 /**
- * 主操作按钮（规范：全宽 48dp、小圆角 8、按压 scale 98%）。
+ * 主操作按钮，最小高度 52dp，按压缩放至 98%。
  * 不用系统 ripple 方框，反馈由轻缩 + 颜色承担。
  */
 @Composable
@@ -436,47 +418,4 @@ fun SoftCapsuleButton(
         verticalAlignment = Alignment.CenterVertically,
         content = content
     )
-}
-
-// ---------------- 液态玻璃底栏材质 ----------------
-
-/** 导航玻璃边缘，浅深材质均由主题提供。 */
-internal fun DrawScope.drawGlassChrome(cornerRadius: Float, highlight: Color, edge: Color) {
-    val corner = CornerRadius(cornerRadius, cornerRadius)
-    drawRoundRect(
-        brush = Brush.verticalGradient(
-            0f to highlight,
-            0.4f to Color.Transparent
-        ),
-        cornerRadius = corner
-    )
-    drawRoundRect(
-        color = edge,
-        cornerRadius = corner,
-        style = Stroke(width = 1.dp.toPx(), cap = StrokeCap.Round)
-    )
-}
-
-/** 玻璃材质本体：裁形 → Haze 实时模糊 + 浅色着色 → 高光/边框。 */
-@Composable
-fun Modifier.glassMaterial(
-    hazeState: HazeState,
-    cornerRadius: Dp,
-    blurRadius: Dp = GlassBlurRadius,
-    noise: Float = GlassNoise,
-    tints: List<HazeTint>? = null
-): Modifier {
-    val scheme = MaterialTheme.colorScheme
-    val palette = appPalette
-    return this
-        .clip(RoundedCornerShape(cornerRadius))
-        .hazeChild(state = hazeState) {
-            this.blurRadius = blurRadius
-            this.noiseFactor = noise
-            this.backgroundColor = scheme.surface
-            this.tints = tints ?: listOf(HazeTint(palette.glassSurface))
-        }
-        .drawBehind {
-            drawGlassChrome(cornerRadius = cornerRadius.toPx(), highlight = palette.glassHighlight, edge = palette.glassEdge)
-        }
 }

@@ -31,7 +31,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.DarkMode
-import androidx.compose.material.icons.outlined.Restaurant
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.outlined.WbTwilight
 import com.thecutestgirl.app.ui.components.ArtworkIcon
@@ -69,7 +68,6 @@ import com.thecutestgirl.app.data.SettingsStore
 import com.thecutestgirl.app.sync.SyncManager
 import com.thecutestgirl.app.sync.SyncPhase
 import com.thecutestgirl.app.sync.SyncStatusStore
-import com.thecutestgirl.app.ui.components.AppDatePickerDialog
 import com.thecutestgirl.app.ui.components.AddRecordSheet
 import com.thecutestgirl.app.ui.components.DateNavRow
 import com.thecutestgirl.app.ui.components.FloatingTopBar
@@ -80,9 +78,8 @@ import com.thecutestgirl.app.ui.components.photoFrame
 import com.thecutestgirl.app.ui.components.photoShape
 import com.thecutestgirl.app.ui.components.LocalAppBottomInset
 import com.thecutestgirl.app.ui.components.MatchDialogSystemBars
-import com.thecutestgirl.app.ui.components.PartnerMark
 import com.thecutestgirl.app.ui.components.PhotoImage
-import com.thecutestgirl.app.ui.components.rememberToday
+import com.thecutestgirl.app.ui.components.PhotoPlaceholder
 import com.thecutestgirl.app.ui.components.solidCard
 import com.thecutestgirl.app.ui.components.PhotoSyncPlaceholder
 import com.thecutestgirl.app.ui.components.PhotoViewerDialog
@@ -123,21 +120,9 @@ fun MealDuotoneIcon(mealType: Int, size: Dp = 20.dp, modifier: Modifier = Modifi
     }
 }
 
-/**
- * v2.5.3：顶栏高度改实测（原因同穿搭页）。原来按字号手算的 140dp，只要动一次
- * 顶栏的内边距或副标题字号变化时会导致「早餐」被顶栏压住。
- */
-
-/**
- * 饮食页：页头与日期导航始终显示，每个餐次下分开显示两个人的记录——
- * 「我的」随时可记录/编辑，「对方的」自动从云端同步过来、只查看。
- * 两个人各记各的，互不覆盖。
- */
-@Composable
-/**
- * @param initialDate 从通知点进来时要落到的日期；null = 用默认（今天）
- */
+/** 饮食按日查询，每餐分开呈现两人的记录。对方的正文只读，评论可编辑。 */
 @OptIn(ExperimentalMaterial3Api::class)
+@Composable
 fun MealScreen(
     onOpenMeal: (LocalDate, Int, String?) -> Unit,
     initialDate: LocalDate? = null,
@@ -160,7 +145,6 @@ fun MealScreen(
     }
     val date by vm.date.collectAsStateWithLifecycle()
     val meals by vm.meals.collectAsStateWithLifecycle()
-    val today = rememberToday()
     val context = LocalContext.current
     val myDeviceId = SettingsStore.deviceId(context)
     // 上次同步失败时，照片占位显示「同步不了」而不是「还在路上」
@@ -176,15 +160,7 @@ fun MealScreen(
         }
     }
 
-    var showDatePicker by remember { mutableStateOf(false) }
     var viewerPhoto by remember { mutableStateOf<String?>(null) }
-    if (showDatePicker) {
-        AppDatePickerDialog(
-            initial = date,
-            onPick = { vm.setDate(it); showDatePicker = false },
-            onDismiss = { showDatePicker = false }
-        )
-    }
     viewerPhoto?.let { name ->
         PhotoViewerDialog(context = context, name = name, onDismiss = { viewerPhoto = null })
     }
@@ -265,18 +241,7 @@ fun MealScreen(
                 topBarScope.launch { listState.animateScrollToItem(0) }
             }) else null
         ) {
-            val isToday = date == today
-            DateNavRow(
-                label = "${date.toCnShort()} ${date.toWeekday()}",
-                pickerActionLabel = "选择日期",
-                subLabel = if (isToday) "今天" else "回到今天",
-                onSubLabelClick = if (isToday) null else ({ vm.setDate(LocalDate.now()) }),
-                onLabelClick = { showDatePicker = true },
-                onPrev = vm::previousDay,
-                onNext = vm::nextDay,
-                prevContentDescription = "前一天",
-                nextContentDescription = "后一天"
-            )
+            DateNavRow(date = date, onDateChange = vm::setDate)
         }
     }
 
@@ -436,7 +401,6 @@ private fun MealSection(
             MealContentCard(
                 isPartner = index >= mine.size,
                 record = record,
-                clickable = true,
                 syncFailed = syncFailed,
                 onRetry = onRetry,
                 onClick = { onOpenRecord(record) },
@@ -446,91 +410,77 @@ private fun MealSection(
     }
 }
 
-/**
- * 记录内容卡片：真实作者 + 照片 + 文字，不重复标注“我的”。
- * 我的卡片整卡可点进编辑；对方的卡片点照片看大图。
- */
+/** 照片和正文在前，上传人署名紧随其后。评论单独显示回复者。 */
 @Composable
 private fun MealContentCard(
     record: MealRecord,
-    isPartner: Boolean = false,
-    clickable: Boolean,
+    isPartner: Boolean,
     syncFailed: Boolean,
     onRetry: () -> Unit,
     onClick: () -> Unit,
     onViewPhoto: (String) -> Unit
 ) {
     val context = LocalContext.current
-    val showAuthor = isPartner || record.originName.isNotBlank()
+    val scheme = MaterialTheme.colorScheme
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
+        modifier = Modifier.fillMaxWidth()
             .solidCard(cornerRadius = 16.dp)
-            .then(if (clickable) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .clickable(role = Role.Button, onClick = onClick)
     ) {
-        Column {
-            if (showAuthor) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (isPartner) {
-                        PartnerMark(name = record.originName)
-                    } else {
-                        Text(record.originName, style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+        record.photoPath?.let { name ->
+            val photoFile = PhotoStore.file(context, name)
+            var loadFailed by remember(name, photoFile.lastModified()) { mutableStateOf(false) }
+            val photo = Modifier.fillMaxWidth().aspectRatio(3f / 2f)
+            Box(Modifier.padding(start = 3.dp, end = 3.dp, top = 3.dp)) {
+                if (!photoFile.exists()) {
+                    PhotoSyncPlaceholder(
+                        failed = syncFailed,
+                        onRetry = onRetry,
+                        modifier = photo.photoFrame(13.dp)
+                    )
+                } else if (loadFailed) {
+                    PhotoPlaceholder(
+                        status = "照片加载失败",
+                        retryLabel = "重新加载",
+                        onRetry = { loadFailed = false },
+                        modifier = photo.photoFrame(13.dp)
+                    )
+                } else {
+                    PhotoImage(
+                        file = photoFile,
+                        contentDescription = "餐食照片",
+                        contentScale = ContentScale.Crop,
+                        onLoadError = { loadFailed = true },
+                        modifier = photo.photoShape(13.dp).clickable { onViewPhoto(name) }
+                    )
                 }
             }
-            if (record.photoPath != null) {
-                val photoFile = PhotoStore.file(context, record.photoPath!!)
-                // 图文容器规范 v4.0：图片内缩 8、比例 3:2、圆角 8、真图无框
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp)
-                        .padding(top = if (showAuthor) 0.dp else 8.dp, bottom = 16.dp)
-                ) {
-                    if (photoFile.exists()) {
-                        PhotoImage(
-                            file = photoFile,
-                            contentDescription = "餐食照片",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(3f / 2f)
-                                .photoShape(16.dp)
-                                .clickable { onViewPhoto(record.photoPath!!) }
-                        )
-                    } else {
-                        PhotoSyncPlaceholder(
-                            failed = syncFailed,
-                            onRetry = onRetry,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(3f / 2f)
-                                .photoFrame(16.dp)
-                        )
-                    }
-                }
-            }
+        }
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                .padding(top = if (record.photoPath == null) 14.dp else 10.dp, bottom = 14.dp)
+        ) {
             if (record.note.isNotBlank()) {
                 Text(
                     record.note,
                     style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp,
-                        top = if (!showAuthor && record.photoPath == null) 16.dp else 0.dp, bottom = 16.dp),
+                    color = scheme.onSurface,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis
                 )
+                Spacer(Modifier.height(4.dp))
             }
+            Text(
+                record.originName.ifBlank { if (isPartner) "来自对方" else "我" },
+                style = MaterialTheme.typography.bodyMedium,
+                color = scheme.onSurfaceVariant
+            )
             // 对方的评论（v2.8.0）：与上传人的备注分属两个字段，视觉上也分开——
             // 缩进 + 左侧一条主色细线 + 小标签，一眼能看出这是「另一个人说的话」
             if (record.reply.isNotBlank()) {
                 Row(
                     modifier = Modifier
-                        .padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
+                        .padding(top = 12.dp)
                         .height(IntrinsicSize.Min),
                     verticalAlignment = Alignment.Top
                 ) {

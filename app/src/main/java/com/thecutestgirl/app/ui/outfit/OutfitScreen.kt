@@ -52,7 +52,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.haze
 import kotlinx.coroutines.launch
@@ -67,15 +66,12 @@ import com.thecutestgirl.app.sync.SyncStatusStore
 import com.thecutestgirl.app.ui.components.AddRecordSheet
 import com.thecutestgirl.app.ui.components.MatchDialogSystemBars
 import com.thecutestgirl.app.ui.components.AppDatePickerDialog
-import com.thecutestgirl.app.ui.components.AppMonthPickerDialog
 import com.thecutestgirl.app.ui.components.DateNavRow
-import com.thecutestgirl.app.ui.components.DayStrip
 import com.thecutestgirl.app.ui.components.EmptyHint
 import com.thecutestgirl.app.ui.components.FloatingTopBar
 import com.thecutestgirl.app.ui.components.LocalAppBottomInset
 import com.thecutestgirl.app.ui.components.PhotoImage
 import com.thecutestgirl.app.ui.components.PhotoSyncPlaceholder
-import com.thecutestgirl.app.ui.components.rememberToday
 import com.thecutestgirl.app.ui.components.SheetDateRow
 import com.thecutestgirl.app.ui.components.SheetPhotoPicker
 import com.thecutestgirl.app.ui.components.SheetTextField
@@ -90,20 +86,9 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 
-/** 固定页头通过 onSizeChanged 实测高度，内容起点为实测高度加 10dp。 */
-
-
-/**
- * 穿搭页：按**天**聚合的记录视图，页头与日期导航始终显示。
- * - 悬浮玻璃顶栏：月份行 + 日期条，滚动后整块收起，只留标题行
- * - 列表以「日期」为分组单位，每天一组，组内是这一天的全部照片（两列 4:5）
- * - 「记穿搭」把当前选中日期带进上传页，新照片统一归到那一天
- */
+/** 穿搭仍按月查询并按天分组，日期栏决定定位及新增记录的默认日期。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-/**
- * @param initialDate 从通知点进来时要落到的日期；null = 用默认（今天）
- */
 fun OutfitScreen(
     onAdd: (LocalDate) -> Unit,
     onOpen: (String) -> Unit,
@@ -128,9 +113,7 @@ fun OutfitScreen(
             onInitialTargetConsumed()
         }
     }
-    val month by vm.month.collectAsStateWithLifecycle()
     val dayGroups by vm.dayGroups.collectAsStateWithLifecycle()
-    val daysWithPhotos by vm.daysWithPhotos.collectAsStateWithLifecycle()
     val selectedDate by vm.selectedDate.collectAsStateWithLifecycle()
 
     // 上次同步失败时，照片占位显示「同步不了」而不是「还在路上」
@@ -147,8 +130,6 @@ fun OutfitScreen(
             Toast.makeText(context, "还没开启同步，去设置里填坚果云账号", Toast.LENGTH_SHORT).show()
         }
     }
-
-    val today = rememberToday()
 
     // 新增记录抽屉：统一 AddRecordSheet，写入复用现有 OutfitUploadViewModel
     val addVm: OutfitUploadViewModel = viewModel()
@@ -172,20 +153,18 @@ fun OutfitScreen(
     val addDayExistingCount = dayGroups
         .firstOrNull { it.date == addDate }?.records?.size ?: 0
 
-    var showMonthPicker by remember { mutableStateOf(false) }
-    if (showMonthPicker) {
-        val now = YearMonth.now()
-        AppMonthPickerDialog(
-            initial = month,
-            minYear = now.year - 10,
-            maxYear = now.year,
-            onPick = { vm.setMonth(it.year, it.monthValue); showMonthPicker = false },
-            onDismiss = { showMonthPicker = false }
-        )
-    }
-
-    // 滚动状态仅决定标题是否可点击回顶。
     val listState = rememberLazyListState()
+    // 只在操作日期栏时定位。跨月时等对应月份的 Room 列表到达，返回页面不重置滚动位置。
+    var pendingDate by remember { mutableStateOf<LocalDate?>(null) }
+    LaunchedEffect(pendingDate, dayGroups) {
+        val target = pendingDate ?: return@LaunchedEffect
+        if (dayGroups.firstOrNull()?.date?.let(YearMonth::from) != YearMonth.from(target)) {
+            return@LaunchedEffect
+        }
+        val index = dayGroups.indexOfFirst { it.date == target }
+        if (index >= 0) listState.scrollToItem(index)
+        pendingDate = null
+    }
     val topBarScope = rememberCoroutineScope()
     val scrolled by remember {
         derivedStateOf {
@@ -268,27 +247,10 @@ fun OutfitScreen(
                     topBarScope.launch { listState.animateScrollToItem(0) }
                 }) else null
             ) {
-                val isCurrentMonth = month == YearMonth.from(today)
-                DateNavRow(
-                    label = "${month.year}年${month.monthValue}月",
-                    pickerActionLabel = "选择月份",
-                    subLabel = if (isCurrentMonth) null else "回到本月",
-                    onSubLabelClick = { vm.toCurrentMonth() },
-                    onLabelClick = { showMonthPicker = true },
-                    onPrev = vm::previousMonth,
-                    onNext = vm::nextMonth,
-                    prevContentDescription = "上个月",
-                    nextContentDescription = "下个月"
-                )
-                // 切换 / 选择日期：横向日期条，有记录的日期带小圆点。
-                DayStrip(
-                    month = month,
-                    daysWithPhotos = daysWithPhotos,
-                    selected = selectedDate,
-                    today = today,
-                    onSelect = vm::setDate,
-                    modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
-                )
+                DateNavRow(date = selectedDate, onDateChange = { day ->
+                    vm.jumpToDate(day)
+                    pendingDate = day
+                })
             }
 
         }

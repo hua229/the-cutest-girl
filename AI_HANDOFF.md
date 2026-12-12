@@ -1,10 +1,12 @@
 # the cutest girl — 技术交接
 
-当前版本：**5.0.4**，`versionCode=50`。界面规范见 [设计系统](docs/design-system.md)，版本摘要见 [变更历史](docs/changelog.md)。
+当前版本：**5.0.5**，`versionCode=51`。界面规范见 [设计系统](docs/design-system.md)，版本摘要见 [变更历史](docs/changelog.md)。
 
 ## 当前界面
 
-- 三个主页共用悬浮玻璃标题胶囊，左侧为 24sp 标题，右侧提供设置和新增。穿搭和饮食的日期导航放在下方独立胶囊，两颗胶囊间隔 8dp。
+- 三个主页共用白色磨砂标题栏和底栏。页头标题为 24sp，设置和新增各保留 48dp 热区。穿搭和饮食共用 `DateNavRow`，与标题栏间隔 6dp。点滴只保留标题栏。
+- 两个日期栏各自连接原页面的 ViewModel。穿搭走 `jumpToDate`，同时切换月份与选中日期，仍按月查询、按天分组。饮食走 `setDate` 按天查询。
+- 餐卡按照片、正文、上传人排列，回复单独显示 `replyName`。照片缺失重试同步，解码失败重试本地读取。
 - 列表按实测页头高度预留空间。滚动时胶囊保持固定，点击标题可回到顶部。
 - 纪念日「第 / 还有」为 20sp。数字与「天」共用文字基线，单位字号为数字的 75%；使用实际系统字宽，在最高 52sp 内适配整行。
 - 字体使用 `FontFamily.Default`，保留系统字号缩放。页面保持浅深主题与克制的玫粉点缀，内容卡实色，底部导航保留 Haze、滑块、长按拖动和触觉反馈。
@@ -16,7 +18,8 @@
 - `MainActivity.kt`：主题、系统栏和通知入口。
 - `ui/AppRoot.kt`：三个主栏、统一设置与导航状态。
 - `ui/components/Common.kt`：日期导航及共用输入组件。
-- `ui/components/Glass.kt`：顶部胶囊与卡片表面。
+- `ui/components/Glass.kt` 和 `GlassBottomBar.kt` 负责上下栏材质、底栏滑块和切页手势。可见底栏高 60dp，触控区基准高度 80dp。
+- `ui/components/ArtworkIcon.kt` 使用未着色的衣架、餐盘、爱心原图。
 - `ui/event/EventScreen.kt`：纪念日天数排版和宽度适配。
 - `ui/theme/`：浅深颜色、排版、形状及本机主题偏好。
 - `data/`、`sync/`：Room v6、照片草稿、备份恢复、WebDAV 和结构化同步状态。
@@ -35,12 +38,14 @@
 
 ```powershell
 ./gradlew.bat :app:assembleDebug -PverificationApp -I tools/ios_ui_verification.init.gradle --offline
-python tools/ios_ui_patch_qa.py
+python tools/ios_ui_refinement_qa.py --checks dates
 ```
 
 UI 脚本只允许固定模拟器与隔离包，使用合成记录，不保存或删除测试内容、不访问真实云端；结束时还原显示设置和外观并校验记录摘要。首次运行前按脚本说明准备合成夹具。
 
-5.0.1 已通过 Kotlin / AndroidTest 编译、19 项 JVM 单测与 11 项定向 UI 检查；lint 为 0 错误、6 警告、2 信息。正常包及签名核验通过。详细范围和分阶段截图见 `deliverables/release-v5.0.1.json` 与 `deliverables/release-v5.0.1/validation.md`。
+5.0.5 的构建、模拟器验收及未覆盖范围见 [验收记录](deliverables/release-v5.0.5/validation.md)。
+
+历史版本 5.0.1 已通过 Kotlin / AndroidTest 编译、19 项 JVM 单测与 11 项定向 UI 检查；lint 为 0 错误、6 警告、2 信息。正常包及签名核验通过。详细范围和分阶段截图见 `deliverables/release-v5.0.1.json` 与 `deliverables/release-v5.0.1/validation.md`。
 
 5.0.1 的数据、同步、备份和作者权限代码未改动，未重复此前的 33 项设备后台回归。5.0.0 与更早 UI 验收继续保留原版本归属，不改写历史报告。
 
@@ -50,4 +55,4 @@ UI 脚本只允许固定模拟器与隔离包，使用合成记录，不保存�
 2. 主题切换使用同一 Compose 根树，保留导航、草稿及滚动位置。
 3. 不重新引入装饰标语、重复提示或输入示例；保留字段名称、实际状态和必要确认。
 4. 数据、同步或备份逻辑变动需要相应设备回归；仅布局变化按影响范围验证。
-5. 发布版本号由用户决定；当前为 5.0.4 / 50。Git 提交和远端同步结果单独核验。
+5. 发布版本号由用户决定；当前为 5.0.5 / 51。Git 提交和远端同步结果单独核验。

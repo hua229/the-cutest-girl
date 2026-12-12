@@ -1,6 +1,6 @@
 # 架构说明（the cutest girl）
 
-> 当前版本 5.0.0（versionCode 46）｜最后更新 2026-11-25；本版构建、签名核验与测试结果见第 6 节。
+> 当前版本 5.0.5（versionCode 51），更新于 2026-12-12。构建、签名核验与测试结果见[本版验收](../deliverables/release-v5.0.5/validation.md)。
 
 ## 1. 总览
 
@@ -11,9 +11,9 @@
 - WorkManager 2.9.1（后台同步）+ 前台轮询
 - OkHttp 4.12（手写 WebDAV 客户端）
 - Coil 2.7（照片）
-- Haze 1.1.1（仅原版悬浮玻璃底部导航栏使用）
+- Haze 1.1.1（共享标题栏、日期栏及悬浮底部导航栏的背景模糊）
 
-5.0.0 将全界面升级与其依赖的 ZIP 备份恢复、`Partial` 同步状态和相关回归支持一并交付。这些配套数据/同步实现此前已存在于工作区，本次提交包含完整功能代码。
+5.0.5 调整共享导航、单行日期栏和饮食餐卡。Room、ZIP 备份恢复和 WebDAV 同步沿用原有实现。
 
 包结构：
 
@@ -123,9 +123,10 @@ SharedPreferences 按「能不能进备份」拆文件：
 - `AppRoot`：Scaffold + NavHost +「穿搭 / 饮食 / 点滴」悬浮胶囊导航；内容使用实色主题表面，根层提供底栏 Haze 采样源。通知落点 `pendingTarget`（route/date/recordId）交给目标页消费后清空。
 - 统一设置首页：三个主页右上角设置按钮均进入 `settings`，取代旧侧边抽屉；设置首页分组显示昵称、外观和有效同步/权限状态，返回后恢复原主栏。
 - 五个设置模块：`settings/profile`、`settings/appearance`、`settings/sync`、`settings/backup`、`settings/battery`，各有独立页面和返回栈；`SettingsModule` 只提供 `key/title/icon` 与派生路由。
-- 主题：`ThemeStore.mode` 暴露 SYSTEM/LIGHT/DARK 三档 `StateFlow`，默认跟随系统；Material `ColorScheme` 管理业务色与表面，`AppPalette` 管理发丝线、玻璃和滑块材质。`MainActivity` 稳定保留根导航、处理 `uiMode` 并更新系统栏及窗口底色。手动主题与系统相反时，OS 启动首帧仍可能使用系统色。
-- 主页：`FloatingTopBar` + `PageHeader` + LazyColumn；共用大标题、右上设置/新增与收起态点击回顶部。穿搭保留月份/日期条，饮食保留日期与三餐，点滴展示纪念日与日常。展开页头高度用 `rememberSaveable` 与列表位置一起恢复，避免设置返回折叠列表时顶部留白归零。
-- 底栏：保留滑块、点按切换、长按拖动、触觉与弹簧形变；图标下显示中文标签，按可用宽度与字体大小调整。真实模糊只用于导航，内容卡默认实色无投影。
+- 主题：`ThemeStore.mode` 暴露 SYSTEM/LIGHT/DARK 三档 `StateFlow`，默认跟随系统；Material `ColorScheme` 管理业务色与表面，`AppPalette` 提供发丝线与遮罩等颜色。浮动导航共用 `glassMaterial`，无模糊时由 Haze 的 `fallbackTint` 兜底。`MainActivity` 稳定保留根导航、处理 `uiMode` 并更新系统栏及窗口底色。手动主题与系统相反时，OS 启动首帧仍可能使用系统色。
+- 主页使用 `FloatingTopBar` 与 `LazyColumn`。列表为顶部 Haze 提供采样源，页头通过 `onSizeChanged` 测量留白。三个主页均保留设置、新增与点击标题回到顶部。
+- 穿搭和饮食共用单行 `DateNavRow` 和 `AppDatePickerDialog`。穿搭通过 `jumpToDate` 切换选中日与查询月份，记录按天分组。饮食通过 `setDate` 切换当天三餐。各自的 ViewModel 持有日期状态。
+- 底栏保留原色图案、点按切换、长按拖动、触觉和弹簧动效。淡粉滑块仅衬托图案。独立的触控层保留原高度，各页用 `LocalAppBottomInset` 为末项让位。
 - 图标与字体：`ArtworkIcon` 统一映射 13 套磨砂素材（包括 `Add`），未覆盖符号回退原生图标；原图与来源清单见 `output/imagegen/ios-icons/`，实际模型 ID 未暴露。全部文字使用 `FontFamily.Default` 跟随系统。
 - 新增记录：统一 `AddRecordSheet`（按 IME 后可用区域计算约 86%、最大 720dp，内容可滚动、保存区固定、离开放弃确认）；编辑已有记录走全屏页。`SheetTextField` 与 `PlainField` 复用 `RecordTextField`，常驻字段名与 `BasicTextField.contentDescription` 保持一致；设置字段同样保留命名和至少 48dp 热区。
 - 文案与权限：删除标语、示例和重复说明，保留真实作者、字段名、日期、数量、错误和必要确认；对方记录的标题/日期只读，保存只写 `reply`。表单继续用 `SavedStateHandle` 与 Compose 状态双写（`ui/SavedStateValues.kt`），云同步配置草稿放在页面 ViewModel 内存中。
@@ -146,13 +147,15 @@ SharedPreferences 按「能不能进备份」拆文件：
 
 python tools/sync_test_server.py --port 18765 --root .verification/dav
 ./gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest -PverificationApp --offline
-adb install -r -t app/build/outputs/apk/debug/the_cutest_girl_v5.0.0_debug.apk
+adb install -r -t app/build/outputs/apk/debug/the_cutest_girl_v5.0.5_debug.apk
 adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb shell am instrument -w -r com.thecutestgirl.app.verification.test/com.thecutestgirl.app.sync.SyncRegressionRunner
 ```
 
 跑完回归后必须用不带 `-PverificationApp` 的命令重新出正式包。
 
-普通 debug 文件名随 `versionName` 和变体生成；5.0.0（46）沿用 4.3.1 固定签名，证书 SHA-256 为 `b57546d5a5d3b7e4f395bded269c37ecb34cd7bc22cd9676d573588446221547`。5.0.0 已完成 Kotlin / AndroidTest 编译、19 项 JVM 单测、lint（0 错误 / 6 警告 / 2 信息）与独立 `.verification` 模拟器完整设备同步/备份回归 33 / 33，测试后重建正常包并通过 apksigner v2 及固定证书校验。交付产物为 `deliverables/the_cutest_girl_v5.0.0.apk`，证据见 `deliverables/release-v5.0.0.json`。
+普通 debug 文件名随 `versionName` 和变体生成。5.0.5（51）沿用 4.3.1 固定签名，证书 SHA-256 为 `b57546d5a5d3b7e4f395bded269c37ecb34cd7bc22cd9676d573588446221547`。
 
-41 项 UI 场景与原始截图是在升级版本号前、同一功能代码的 4.3.1（45）构建上完成，详见 `deliverables/ui-refinement/validation.md`。这批 UI 场景没有全部在最终 5.0.0 APK 上重跑，不能与本版 33 项设备同步/备份回归混为同一套检查。
+历史版本 5.0.0 已完成 Kotlin / AndroidTest 编译、19 项 JVM 单测、lint（0 错误 / 6 警告 / 2 信息）与独立 `.verification` 模拟器完整设备同步/备份回归 33 / 33，测试后重建正常包并通过 apksigner v2 及固定证书校验。交付产物为 `deliverables/the_cutest_girl_v5.0.0.apk`，证据见 `deliverables/release-v5.0.0.json`。
+
+41 项 UI 场景与原始截图是在升级版本号前、同一功能代码的 4.3.1（45）构建上完成，详见 `deliverables/ui-refinement/validation.md`。这批 UI 场景没有全部在最终 5.0.0 APK 上重跑，与 5.0.0 的 33 项设备同步/备份回归分开记录。
